@@ -1,0 +1,126 @@
+-- Anchorline News-Driven Pilot schema (idempotent)
+CREATE TABLE IF NOT EXISTS rules (
+  id INT PRIMARY KEY DEFAULT 1,
+  params JSONB NOT NULL,                -- see RuleParams in src/lib/config.ts
+  extra_instructions TEXT[] NOT NULL DEFAULT '{}',  -- free-text conditions from Karthik, injected into prompts
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS rule_changes (
+  id SERIAL PRIMARY KEY,
+  email_id INT,
+  summary TEXT NOT NULL,
+  before JSONB, after JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sources (
+  key TEXT PRIMARY KEY,                 -- e.g. 'alpaca_news', 'sec_8k', 'globenewswire', 'fed'
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,                   -- filing | press_release | newswire | macro
+  trust REAL NOT NULL DEFAULT 0.6,      -- 0..1, learned
+  trades INT NOT NULL DEFAULT 0,
+  wins INT NOT NULL DEFAULT 0,
+  cum_alpha REAL NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS trust_history (
+  id SERIAL PRIMARY KEY, source_key TEXT NOT NULL, trade_id INT, old_trust REAL, new_trust REAL,
+  alpha REAL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS news_items (
+  id SERIAL PRIMARY KEY,
+  source_key TEXT NOT NULL REFERENCES sources(key),
+  external_id TEXT,
+  url TEXT NOT NULL UNIQUE,
+  headline TEXT NOT NULL,
+  summary TEXT,
+  symbols TEXT[] NOT NULL DEFAULT '{}',
+  published_at TIMESTAMPTZ,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  analyzed BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS news_items_pub ON news_items(published_at DESC);
+CREATE TABLE IF NOT EXISTS runs (
+  id SERIAL PRIMARY KEY,
+  kind TEXT NOT NULL,                   -- morning | midday | exit | inbox | report
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'running', -- running | ok | error
+  dry_run BOOLEAN NOT NULL DEFAULT false,
+  log JSONB NOT NULL DEFAULT '[]',
+  error TEXT
+);
+CREATE TABLE IF NOT EXISTS decisions (    -- every candidate the AI considered, taken or not
+  id SERIAL PRIMARY KEY, run_id INT REFERENCES runs(id), symbol TEXT NOT NULL,
+  conviction REAL, source_trust REAL, score REAL, action TEXT NOT NULL, -- buy | skip
+  reason TEXT, skip_reason TEXT, news_ids INT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS trades (
+  id SERIAL PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', -- pending | open | closed | cancelled
+  qty REAL NOT NULL,
+  entry_order_id TEXT, exit_order_id TEXT,
+  entry_price REAL, exit_price REAL,
+  entry_at TIMESTAMPTZ, exit_at TIMESTAMPTZ,
+  deadline_date DATE,                   -- last trading day the position may be held
+  stop_price REAL, take_profit_price REAL,
+  catalyst TEXT NOT NULL,               -- the specific news event
+  reason TEXT NOT NULL,                 -- written, checkable rationale
+  news_ids INT[] NOT NULL DEFAULT '{}',
+  source_key TEXT REFERENCES sources(key),
+  conviction REAL, source_trust REAL,
+  exit_reason TEXT,                     -- deadline | stop_loss | take_profit | news | rule_change | pilot_end
+  pnl REAL, return_pct REAL, spy_return_pct REAL, alpha_pct REAL,
+  lesson TEXT,                          -- post-mortem written by the AI after close
+  run_id INT REFERENCES runs(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS equity_snapshots (
+  id SERIAL PRIMARY KEY, taken_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  equity REAL NOT NULL, cash REAL NOT NULL, positions_value REAL NOT NULL, spy_price REAL
+);
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id SERIAL PRIMARY KEY, run_id INT, purpose TEXT NOT NULL, model TEXT NOT NULL,
+  input_tokens INT NOT NULL DEFAULT 0, output_tokens INT NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS emails (
+  id SERIAL PRIMARY KEY,
+  direction TEXT NOT NULL,              -- in | out
+  message_id TEXT UNIQUE,
+  from_addr TEXT, to_addr TEXT, subject TEXT, body TEXT,
+  authenticated BOOLEAN,                -- in: sender authorized + DKIM/SPF pass
+  classification TEXT,                  -- rule_change | question | other | unauthorized | report | ack
+  action_taken TEXT,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS families (
+  id INT PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL, share_pct REAL NOT NULL
+);
+
+INSERT INTO rules (id, params) VALUES (1, '{
+  "maxPositionPct": 10, "targetPositionPct": 7, "minCashPct": 10, "maxOpenPositions": 10,
+  "maxHoldTradingDays": 3, "stopLossPct": 4, "takeProfitPct": 8, "minScore": 0.45,
+  "maxNewTradesPerRun": 4, "allowShort": false, "minPrice": 5, "blockedSymbols": [], "blockedSectors": [],
+  "tradingPaused": false
+}') ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO sources (key, name, kind, trust) VALUES
+ ('alpaca_news','Alpaca / Benzinga news feed','newswire',0.55),
+ ('sec_8k','SEC EDGAR 8-K filings','filing',0.75),
+ ('globenewswire','GlobeNewswire press releases','press_release',0.6),
+ ('prnewswire','PR Newswire press releases','press_release',0.6),
+ ('businesswire','Business Wire press releases','press_release',0.6),
+ ('fed','Federal Reserve press releases','macro',0.7)
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO families (id, name, contact, share_pct) VALUES
+ (1,'Ramasamy Family','Point of contact: S. Ramasamy',11.0),(2,'Krishnan Family','Point of contact: V. Krishnan',9.5),
+ (3,'Subramaniam Family','Point of contact: R. Subramaniam',8.5),(4,'Natarajan Family','Point of contact: K. Natarajan',8.0),
+ (5,'Palaniswamy Family','Point of contact: M. Palaniswamy',7.5),(6,'Venkatesh Family','Point of contact: A. Venkatesh',7.5),
+ (7,'Gounder Family','Point of contact: P. Gounder',7.0),(8,'Sundaram Family','Point of contact: L. Sundaram',7.0),
+ (9,'Balasubramanian Family','Point of contact: G. Balasubramanian',6.5),(10,'Chettiar Family','Point of contact: N. Chettiar',6.5),
+ (11,'Raghavan Family','Point of contact: D. Raghavan',6.0),(12,'Murugesan Family','Point of contact: T. Murugesan',5.5),
+ (13,'Elango Family','Point of contact: J. Elango',5.0),(14,'Arumugam Family','Point of contact: B. Arumugam',4.5)
+ON CONFLICT (id) DO NOTHING;
