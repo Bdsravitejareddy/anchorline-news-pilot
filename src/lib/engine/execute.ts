@@ -1,0 +1,93 @@
+// Order submission for risk-approved candidates (bracket buy = entry + stop-loss + take-profit).
+import { q, one } from "../db";
+import { alpaca } from "../alpaca";
+import { nyDate, tradingLive, type Rules } from "../config";
+import type { Run } from "../runs";
+import type { Accepted } from "./risk";
+import { recordDecision } from "./risk";
+import { computeDeadline, effectiveParams, round2 } from "./util";
+
+export type ExecResult = { bought: { symbol: string; qty: number; reason: string }[]; skipped: { symbol: string; why: string }[] };
+
+const MIN_MINUTES_BEFORE_CLOSE = 20;
+
+/** Written, checkable rationale stored on the trade and decision rows. */
+export function writeReason(a: Accepted, deadline: string, stop: number, tp: number): string {
+  const evidence = a.cited.map(n => `"${n.headline}" (${n.source_key}, ${n.url})`).join("; ");
+  const value = a.qty * a.price;
+  return `Bought ${a.qty} ${a.symbol} (${a.assetName}) at ~$${a.price.toFixed(2)} (~$${value.toFixed(0)}, ${(100 * value / a.equity).toFixed(1)}% of equity) ` +
+    `because of a specific news event: ${a.catalyst}. Thesis: ${a.thesis} Evidence: ${evidence}. ` +
+    `Score ${a.score.toFixed(2)} = conviction ${a.conviction.toFixed(2)} × ${a.sourceKey} trust ${a.sourceTrust.toFixed(2)}. ` +
+    `Expected move +${a.expected_move_pct}% over ${a.horizon_days}d. Risks: ${a.risks || "n/a"}. ` +
+    `Stop $${stop.toFixed(2)}, take-profit $${tp.toFixed(2)}, must be sold by ${deadline}.`;
+}
+
+/**
+ * May we submit buys now? Yes if the market is open (and not about to close), or if it's closed but opens later today
+ * (pre-open orders queue for the open). Otherwise orders would sit over a night/weekend — skip.
+ */
+export async function buyWindow(): Promise<{ ok: boolean; why?: string; entryDate: string }> {
+  const clock = await alpaca.clock();
+  const today = nyDate();
+  if (clock.is_open) {
+    const mins = (new Date(clock.next_close).getTime() - new Date(clock.timestamp).getTime()) / 60000;
+    if (mins < MIN_MINUTES_BEFORE_CLOSE) return { ok: false, why: `market closes in ${mins.toFixed(0)} min`, entryDate: today };
+    return { ok: true, entryDate: today };
+  }
+  if (nyDate(new Date(clock.next_open)) === today) return { ok: true, entryDate: today };
+  return { ok: false, why: `market closed; next open ${clock.next_open}`, entryDate: today };
+}
+
+export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]): Promise<ExecResult> {
+  const p = effectiveParams(rules);
+  const res: ExecResult = { bought: [], skipped: [] };
+  if (!accepted.length) return res;
+  const dry = run.dryRun || !tradingLive();
+
+  const win = await buyWindow();
+  const deadline = await computeDeadline(win.entryDate, p.maxHoldTradingDays);
+
+  for (const a of accepted) {
+    const stop = round2(a.price * (1 - p.stopLossPct / 100));
+    const tp = round2(a.price * (1 + p.takeProfitPct / 100));
+    const reason = writeReason(a, deadline, stop, tp);
+    const base = { runId: run.id, symbol: a.symbol, conviction: a.conviction, sourceTrust: a.sourceTrust, score: a.score, reason, newsIds: a.news_ids };
+
+    if (dry) {
+      // Dry run: no orders, no trades rows — just the decision, flagged.
+      await recordDecision({ ...base, action: "skip", skipReason: "dry_run" });
+      res.skipped.push({ symbol: a.symbol, why: "dry_run (would buy " + a.qty + ")" });
+      run.note(`execute[dry]: would buy ${a.qty} ${a.symbol}`, { stop, tp, deadline });
+      continue;
+    }
+    if (!win.ok) {
+      await recordDecision({ ...base, action: "skip", skipReason: `market_window: ${win.why}` });
+      res.skipped.push({ symbol: a.symbol, why: win.why ?? "market window" });
+      continue;
+    }
+    // Final guard against a race with another run: re-check we hold nothing in this symbol.
+    const dup = await one("SELECT id FROM trades WHERE symbol = $1 AND status IN ('pending','open')", [a.symbol]);
+    if (dup) { res.skipped.push({ symbol: a.symbol, why: "already held (race)" }); continue; }
+
+    try {
+      const order = await alpaca.bracketBuy({
+        symbol: a.symbol, qty: a.qty, stop, takeProfit: tp, clientOrderId: `anc-${run.id}-${a.symbol}-${Date.now()}`,
+      });
+      await q(
+        `INSERT INTO trades (symbol, status, qty, entry_order_id, deadline_date, stop_price, take_profit_price, catalyst, reason,
+           news_ids, source_key, conviction, source_trust, run_id)
+         VALUES ($1,'pending',$2,$3,$4::date,$5,$6,$7,$8,$9::int[],$10,$11,$12,$13)`,
+        [a.symbol, a.qty, order.id, deadline, stop, tp, a.catalyst, reason, a.news_ids, a.sourceKey, a.conviction, a.sourceTrust, run.id],
+      );
+      await recordDecision({ ...base, action: "buy", skipReason: null });
+      res.bought.push({ symbol: a.symbol, qty: a.qty, reason });
+      run.note(`execute: bracket buy ${a.qty} ${a.symbol}`, { orderId: order.id, stop, tp, deadline });
+    } catch (e) {
+      const msg = String((e as Error)?.message || e).slice(0, 300);
+      await recordDecision({ ...base, action: "skip", skipReason: `order_error: ${msg}` });
+      res.skipped.push({ symbol: a.symbol, why: `order error: ${msg}` });
+      run.note(`execute: order for ${a.symbol} failed`, msg);
+    }
+  }
+  return res;
+}

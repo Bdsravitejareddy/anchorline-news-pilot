@@ -40,7 +40,7 @@ export const alpaca = {
     call<Order>(TRADE, "/v2/orders", {
       method: "POST",
       body: JSON.stringify({
-        symbol: p.symbol, qty: String(p.qty), side: "buy", type: "market", time_in_force: "day", order_class: "bracket",
+        symbol: p.symbol, qty: String(p.qty), side: "buy", type: "market", time_in_force: "gtc", order_class: "bracket",
         client_order_id: p.clientOrderId,
         take_profit: { limit_price: p.takeProfit.toFixed(2) }, stop_loss: { stop_price: p.stop.toFixed(2) },
       }),

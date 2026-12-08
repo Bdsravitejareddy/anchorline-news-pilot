@@ -1,0 +1,314 @@
+// Server-side read models for the dashboard pages. Every function may throw; pages wrap calls in `safe()`.
+import { q } from "./db";
+import { alpaca } from "./alpaca";
+import { getRules, env, nyDate, tradingLive, type Rules } from "./config";
+
+export const STARTING_CAPITAL = 100_000;
+export const TARGET_TRADES = 20;
+
+/** Run a data loader; never throws. Returns data or a short error message. */
+export async function safe<T>(fn: () => Promise<T>): Promise<{ data: T | null; error: string | null }> {
+  try {
+    return { data: await fn(), error: null };
+  } catch (e) {
+    return { data: null, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const iso = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const str = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+const intArr = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
+
+// ---------------------------------------------------------------- news
+export type NewsLink = { id: number; headline: string; url: string; source_key: string; published_at: string | null };
+
+async function newsByIds(ids: number[]): Promise<Map<number, NewsLink>> {
+  const map = new Map<number, NewsLink>();
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return map;
+  const rows = await q("SELECT id, headline, url, source_key, published_at FROM news_items WHERE id = ANY($1::int[])", [uniq]);
+  for (const r of rows) {
+    map.set(Number(r.id), { id: Number(r.id), headline: String(r.headline), url: String(r.url), source_key: String(r.source_key), published_at: iso(r.published_at) });
+  }
+  return map;
+}
+
+// ---------------------------------------------------------------- trades
+export type Trade = {
+  id: number; symbol: string; status: string; qty: number;
+  entry_price: number | null; exit_price: number | null; entry_at: string | null; exit_at: string | null;
+  deadline_date: string | null; stop_price: number | null; take_profit_price: number | null;
+  catalyst: string; reason: string; news: NewsLink[]; source_key: string | null;
+  conviction: number | null; source_trust: number | null; exit_reason: string | null;
+  /** return_pct / spy_return_pct / alpha_pct are in percent units (2.5 = 2.5%). */
+  pnl: number | null; return_pct: number | null; spy_return_pct: number | null; alpha_pct: number | null;
+  lesson: string | null; run_id: number | null; created_at: string | null;
+};
+
+export async function getTrades(limit = 500): Promise<Trade[]> {
+  const rows = await q(
+    `SELECT id, symbol, status, qty, entry_price, exit_price, entry_at, exit_at, deadline_date::text AS deadline_date,
+            stop_price, take_profit_price, catalyst, reason, news_ids, source_key, conviction, source_trust, exit_reason,
+            pnl, return_pct, spy_return_pct, alpha_pct, lesson, run_id, created_at
+       FROM trades ORDER BY COALESCE(entry_at, created_at) DESC, id DESC LIMIT $1`, [limit]);
+  const news = await newsByIds(rows.flatMap(r => intArr(r.news_ids))).catch(() => new Map<number, NewsLink>());
+  return rows.map(r => ({
+    id: Number(r.id), symbol: String(r.symbol), status: String(r.status), qty: num(r.qty) ?? 0,
+    entry_price: num(r.entry_price), exit_price: num(r.exit_price), entry_at: iso(r.entry_at), exit_at: iso(r.exit_at),
+    deadline_date: str(r.deadline_date), stop_price: num(r.stop_price), take_profit_price: num(r.take_profit_price),
+    catalyst: String(r.catalyst ?? ""), reason: String(r.reason ?? ""),
+    news: intArr(r.news_ids).map(id => news.get(id)).filter((n): n is NewsLink => !!n),
+    source_key: str(r.source_key), conviction: num(r.conviction), source_trust: num(r.source_trust), exit_reason: str(r.exit_reason),
+    pnl: num(r.pnl), return_pct: num(r.return_pct), spy_return_pct: num(r.spy_return_pct), alpha_pct: num(r.alpha_pct),
+    lesson: str(r.lesson), run_id: num(r.run_id), created_at: iso(r.created_at),
+  }));
+}
+
+export type TradeStats = {
+  total: number; open: number; pending: number; closed: number; cancelled: number;
+  wins: number; winRate: number | null; realizedPnl: number; avgAlpha: number | null;
+  best: Trade | null; worst: Trade | null;
+};
+
+export function tradeStats(trades: Trade[]): TradeStats {
+  const closed = trades.filter(t => t.status === "closed");
+  const withPnl = closed.filter(t => t.pnl !== null);
+  const wins = withPnl.filter(t => (t.pnl ?? 0) > 0).length;
+  const alphas = closed.map(t => t.alpha_pct).filter((a): a is number => a !== null);
+  const sorted = [...withPnl].sort((a, b) => (b.pnl ?? 0) - (a.pnl ?? 0));
+  return {
+    total: trades.length,
+    open: trades.filter(t => t.status === "open").length,
+    pending: trades.filter(t => t.status === "pending").length,
+    closed: closed.length,
+    cancelled: trades.filter(t => t.status === "cancelled").length,
+    wins, winRate: withPnl.length ? wins / withPnl.length : null,
+    realizedPnl: withPnl.reduce((s, t) => s + (t.pnl ?? 0), 0),
+    avgAlpha: alphas.length ? alphas.reduce((s, a) => s + a, 0) / alphas.length : null,
+    best: sorted[0] ?? null, worst: sorted.length > 1 ? sorted[sorted.length - 1] : null,
+  };
+}
+
+// ---------------------------------------------------------------- decisions
+export type Decision = {
+  id: number; run_id: number | null; symbol: string; conviction: number | null; source_trust: number | null; score: number | null;
+  action: string; reason: string | null; skip_reason: string | null; news: NewsLink[]; created_at: string | null;
+};
+
+export async function getDecisions(limit = 300): Promise<Decision[]> {
+  const rows = await q(
+    `SELECT id, run_id, symbol, conviction, source_trust, score, action, reason, skip_reason, news_ids, created_at
+       FROM decisions ORDER BY created_at DESC, id DESC LIMIT $1`, [limit]);
+  const news = await newsByIds(rows.flatMap(r => intArr(r.news_ids))).catch(() => new Map<number, NewsLink>());
+  return rows.map(r => ({
+    id: Number(r.id), run_id: num(r.run_id), symbol: String(r.symbol), conviction: num(r.conviction), source_trust: num(r.source_trust),
+    score: num(r.score), action: String(r.action), reason: str(r.reason), skip_reason: str(r.skip_reason),
+    news: intArr(r.news_ids).map(id => news.get(id)).filter((n): n is NewsLink => !!n), created_at: iso(r.created_at),
+  }));
+}
+
+// ---------------------------------------------------------------- equity
+export type EquityPoint = { t: number; equity: number; spy: number | null };
+export type EquitySeries = { points: EquityPoint[]; source: "snapshots" | "alpaca" | "none"; note: string | null };
+
+export async function getEquitySeries(): Promise<EquitySeries> {
+  const notes: string[] = [];
+  try {
+    const rows = await q("SELECT taken_at, equity, spy_price FROM equity_snapshots ORDER BY taken_at ASC LIMIT 5000");
+    const points = rows
+      .map(r => ({ t: new Date(iso(r.taken_at) ?? 0).getTime(), equity: num(r.equity) ?? NaN, spy: num(r.spy_price) }))
+      .filter(p => p.t > 0 && Number.isFinite(p.equity));
+    if (points.length) return { points, source: "snapshots", note: null };
+    notes.push("no equity snapshots yet");
+  } catch (e) {
+    notes.push(`snapshots unavailable (${(e as Error).message})`);
+  }
+  try {
+    const h = await alpaca.portfolioHistory("1M", "1D");
+    const points: EquityPoint[] = [];
+    (h.timestamp ?? []).forEach((ts, i) => {
+      const eq = num(h.equity?.[i]);
+      if (eq !== null && eq > 0) points.push({ t: ts * 1000, equity: eq, spy: null });
+    });
+    if (points.length) return { points, source: "alpaca", note: "From Alpaca portfolio history (daily)." };
+    notes.push("Alpaca history empty");
+  } catch (e) {
+    notes.push(`Alpaca history unavailable (${(e as Error).message})`);
+  }
+  return { points: [], source: "none", note: notes.join("; ") };
+}
+
+// ---------------------------------------------------------------- overview
+export type Overview = {
+  equity: number | null; cash: number | null; positionsValue: number | null; cashPct: number | null;
+  equitySource: "alpaca" | "snapshot" | null;
+  totalReturnPct: number | null; pnl: number | null;
+  spyReturnPct: number | null; alphaPct: number | null;
+  openPositions: number | null;
+  stats: TradeStats | null;
+  rules: Rules | null;
+  lastRun: RunRow | null;
+  pilot: { start: string; end: string; today: string; live: boolean; phase: "before" | "during" | "after" };
+  warnings: string[];
+};
+
+export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
+  const warnings: string[] = [];
+  let equity: number | null = null, cash: number | null = null, positionsValue: number | null = null;
+  let equitySource: Overview["equitySource"] = null, openPositions: number | null = null;
+
+  try {
+    const a = await alpaca.account();
+    equity = num(a.equity); cash = num(a.cash);
+    if (equity !== null && cash !== null) positionsValue = equity - cash;
+    equitySource = "alpaca";
+    try { openPositions = (await alpaca.positions()).length; } catch { /* fall back to DB below */ }
+  } catch (e) {
+    warnings.push(`Live broker data unavailable: ${(e as Error).message}`);
+    try {
+      const s = await q("SELECT equity, cash, positions_value FROM equity_snapshots ORDER BY taken_at DESC LIMIT 1");
+      if (s[0]) { equity = num(s[0].equity); cash = num(s[0].cash); positionsValue = num(s[0].positions_value); equitySource = "snapshot"; }
+    } catch { /* no DB either */ }
+  }
+
+  let stats: TradeStats | null = null;
+  try {
+    const t = trades ?? (await getTrades());
+    stats = tradeStats(t);
+    if (openPositions === null) openPositions = stats.open;
+  } catch (e) {
+    warnings.push(`Trade log unavailable: ${(e as Error).message}`);
+  }
+
+  const totalReturnPct = equity !== null ? (equity / STARTING_CAPITAL - 1) * 100 : null;
+  const spyReturnPct = await getSpyReturnPct().catch(() => null);
+  const rules = await getRules().catch(() => null);
+  const lastRun = (await getRuns(1).catch(() => []))[0] ?? null;
+
+  const start = env.pilotStart(), end = env.pilotEnd(), today = nyDate();
+  return {
+    equity, cash, positionsValue, cashPct: equity && cash !== null ? (cash / equity) * 100 : null, equitySource,
+    totalReturnPct, pnl: equity !== null ? equity - STARTING_CAPITAL : null,
+    spyReturnPct, alphaPct: totalReturnPct !== null && spyReturnPct !== null ? totalReturnPct - spyReturnPct : null,
+    openPositions, stats, rules, lastRun,
+    pilot: { start, end, today, live: tradingLive(today), phase: today < start ? "before" : today > end ? "after" : "during" },
+    warnings,
+  };
+}
+
+/** SPY % change since the pilot began: first snapshot spy_price vs latest, else Alpaca daily bars. Null before the pilot. */
+export async function getSpyReturnPct(): Promise<number | null> {
+  const start = env.pilotStart();
+  if (nyDate() < start) return null;
+  try {
+    const r = await q(
+      `SELECT (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL ORDER BY taken_at ASC LIMIT 1) AS first,
+              (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL ORDER BY taken_at DESC LIMIT 1) AS last`);
+    const f = num(r[0]?.first), l = num(r[0]?.last);
+    if (f && l) return (l / f - 1) * 100;
+  } catch { /* fall through */ }
+  const from = new Date(new Date(start + "T00:00:00Z").getTime() - 7 * 864e5).toISOString().slice(0, 10);
+  const bars = (await alpaca.dailyBars("SPY", from)).bars ?? [];
+  const before = bars.filter(b => b.t.slice(0, 10) < start);
+  const base = before.length ? before[before.length - 1].c : bars[0]?.o;
+  if (!base) return null;
+  const last = await alpaca.latestTrade("SPY").catch(() => bars[bars.length - 1]?.c);
+  return last ? (last / base - 1) * 100 : null;
+}
+
+// ---------------------------------------------------------------- costs
+export type DailyCost = { date: string; calls: number; input_tokens: number; output_tokens: number; cost_usd: number; models: string };
+
+export async function getDailyCosts(): Promise<DailyCost[]> {
+  const rows = await q(
+    `SELECT to_char((created_at AT TIME ZONE 'America/New_York')::date, 'YYYY-MM-DD') AS date,
+            count(*)::int AS calls, COALESCE(sum(input_tokens),0)::float8 AS input_tokens,
+            COALESCE(sum(output_tokens),0)::float8 AS output_tokens, COALESCE(sum(cost_usd),0)::float8 AS cost_usd,
+            string_agg(DISTINCT model, ', ') AS models
+       FROM ai_usage GROUP BY 1 ORDER BY 1 DESC`);
+  return rows.map(r => ({
+    date: String(r.date), calls: num(r.calls) ?? 0, input_tokens: num(r.input_tokens) ?? 0, output_tokens: num(r.output_tokens) ?? 0,
+    cost_usd: num(r.cost_usd) ?? 0, models: String(r.models ?? ""),
+  }));
+}
+
+// ---------------------------------------------------------------- sources & trust
+export type Source = { key: string; name: string; kind: string; trust: number; trades: number; wins: number; cum_alpha: number; updated_at: string | null };
+export type TrustChange = { id: number; source_key: string; trade_id: number | null; old_trust: number | null; new_trust: number | null; alpha: number | null; created_at: string | null };
+
+export async function getSources(): Promise<Source[]> {
+  const rows = await q("SELECT key, name, kind, trust, trades, wins, cum_alpha, updated_at FROM sources ORDER BY trust DESC, key");
+  return rows.map(r => ({
+    key: String(r.key), name: String(r.name), kind: String(r.kind), trust: num(r.trust) ?? 0, trades: num(r.trades) ?? 0,
+    wins: num(r.wins) ?? 0, cum_alpha: num(r.cum_alpha) ?? 0, updated_at: iso(r.updated_at),
+  }));
+}
+
+export async function getTrustHistory(limit = 200): Promise<TrustChange[]> {
+  const rows = await q("SELECT id, source_key, trade_id, old_trust, new_trust, alpha, created_at FROM trust_history ORDER BY created_at DESC, id DESC LIMIT $1", [limit]);
+  return rows.map(r => ({
+    id: Number(r.id), source_key: String(r.source_key), trade_id: num(r.trade_id), old_trust: num(r.old_trust),
+    new_trust: num(r.new_trust), alpha: num(r.alpha), created_at: iso(r.created_at),
+  }));
+}
+
+// ---------------------------------------------------------------- rules / emails / runs
+export type RuleChange = { id: number; email_id: number | null; summary: string; before: unknown; after: unknown; created_at: string | null };
+export async function getRuleChanges(limit = 100): Promise<RuleChange[]> {
+  const rows = await q("SELECT id, email_id, summary, before, after, created_at FROM rule_changes ORDER BY created_at DESC, id DESC LIMIT $1", [limit]);
+  return rows.map(r => ({ id: Number(r.id), email_id: num(r.email_id), summary: String(r.summary), before: r.before, after: r.after, created_at: iso(r.created_at) }));
+}
+export { getRules };
+
+export type EmailRow = {
+  id: number; direction: string; from_addr: string | null; to_addr: string | null; subject: string | null; body: string | null;
+  authenticated: boolean | null; classification: string | null; action_taken: string | null; received_at: string | null;
+};
+export async function getEmails(limit = 100): Promise<EmailRow[]> {
+  const rows = await q(
+    "SELECT id, direction, from_addr, to_addr, subject, body, authenticated, classification, action_taken, received_at FROM emails ORDER BY received_at DESC, id DESC LIMIT $1", [limit]);
+  return rows.map(r => ({
+    id: Number(r.id), direction: String(r.direction), from_addr: str(r.from_addr), to_addr: str(r.to_addr), subject: str(r.subject),
+    body: str(r.body), authenticated: r.authenticated === null || r.authenticated === undefined ? null : Boolean(r.authenticated),
+    classification: str(r.classification), action_taken: str(r.action_taken), received_at: iso(r.received_at),
+  }));
+}
+
+export type RunRow = {
+  id: number; kind: string; started_at: string | null; finished_at: string | null; status: string; dry_run: boolean;
+  error: string | null; log_count: number; last_msg: string | null;
+};
+export async function getRuns(limit = 100): Promise<RunRow[]> {
+  const rows = await q(
+    `SELECT id, kind, started_at, finished_at, status, dry_run, error,
+            jsonb_array_length(log) AS log_count, log->(jsonb_array_length(log)-1)->>'msg' AS last_msg
+       FROM runs ORDER BY started_at DESC, id DESC LIMIT $1`, [limit]);
+  return rows.map(r => ({
+    id: Number(r.id), kind: String(r.kind), started_at: iso(r.started_at), finished_at: iso(r.finished_at), status: String(r.status),
+    dry_run: Boolean(r.dry_run), error: str(r.error), log_count: num(r.log_count) ?? 0, last_msg: str(r.last_msg),
+  }));
+}
+
+// ---------------------------------------------------------------- families
+export type Family = { id: number; name: string; contact: string; share_pct: number };
+
+export async function getFamilies(): Promise<Family[]> {
+  const rows = await q("SELECT id, name, contact, share_pct FROM families ORDER BY id");
+  return rows.map(r => ({ id: Number(r.id), name: String(r.name), contact: String(r.contact), share_pct: num(r.share_pct) ?? 0 }));
+}
+
+export async function getFamily(id: number): Promise<Family | null> {
+  if (!Number.isInteger(id) || id < 1) return null;
+  const rows = await q("SELECT id, name, contact, share_pct FROM families WHERE id = $1", [id]);
+  const r = rows[0];
+  return r ? { id: Number(r.id), name: String(r.name), contact: String(r.contact), share_pct: num(r.share_pct) ?? 0 } : null;
+}

@@ -1,0 +1,147 @@
+// Deterministic risk gate + sizing. Nothing the LLM says can bypass these checks.
+import { q } from "../db";
+import { alpaca } from "../alpaca";
+import { askJson } from "../gemini";
+import type { Rules, RuleParams } from "../config";
+import type { Run } from "../runs";
+import type { Analysis, Candidate, NewsRow } from "./analyze";
+import { effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
+
+const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
+
+export type Accepted = Candidate & {
+  price: number; qty: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[];
+  equity: number;
+};
+export type Rejected = { symbol: string; why: string; candidate: Candidate; score: number | null; sourceTrust: number | null };
+
+export async function recordDecision(d: {
+  runId: number; symbol: string; conviction: number | null; sourceTrust: number | null; score: number | null;
+  action: "buy" | "skip"; reason: string; skipReason: string | null; newsIds: number[];
+}) {
+  await q(
+    `INSERT INTO decisions (run_id, symbol, conviction, source_trust, score, action, reason, skip_reason, news_ids)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int[])`,
+    [d.runId, d.symbol, d.conviction, d.sourceTrust, d.score, d.action, d.reason, d.skipReason, d.newsIds],
+  ).catch(e => console.error("decision insert failed", e));
+}
+
+const candReason = (c: Candidate) => `${c.catalyst} — ${c.thesis}${c.risks ? ` Risks: ${c.risks}` : ""}`;
+
+/** Sector check against the model-reported sector (Alpaca assets carry no sector field). */
+function sectorBlocked(c: Candidate, assetName: string, p: RuleParams): string | null {
+  const hay = `${c.sector} ${assetName}`.toLowerCase();
+  return p.blockedSectors.find(s => hay.includes(s)) ?? null;
+}
+
+/** Optional LLM double-check of each surviving candidate against the investment head's free-text conditions. Fails closed. */
+async function extraInstructionCheck(run: Run, rules: Rules, list: { c: Candidate; assetName: string }[]): Promise<Map<string, { ok: boolean; why: string }>> {
+  const out = new Map<string, { ok: boolean; why: string }>();
+  if (!rules.extra_instructions?.length || !list.length) return out;
+  try {
+    const r = await askJson<{ verdicts?: { symbol?: string; allowed?: boolean; why?: string }[] }>({
+      purpose: "rule_check", runId: run.id, temperature: 0,
+      system: `You are a compliance officer. For each proposed BUY, decide whether it complies with EVERY one of the investment head's
+binding instructions. When an instruction is ambiguous, or you are unsure, answer allowed=false. Return ONLY JSON:
+{"verdicts":[{"symbol":"ABC","allowed":true,"why":"short justification naming the instruction(s) checked"}]}`,
+      prompt: `Binding instructions:\n${rules.extra_instructions.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nProposed buys:\n` +
+        list.map(({ c, assetName }) => `- ${c.symbol} (${assetName}; sector: ${c.sector || "unknown"}): ${c.catalyst}. ${c.thesis}`).join("\n"),
+    });
+    for (const v of r.verdicts || []) if (v.symbol) out.set(String(v.symbol).toUpperCase(), { ok: v.allowed === true, why: String(v.why || "") });
+  } catch (e) {
+    run.note("risk: extra-instruction check failed — rejecting all candidates (fail closed)", String(e));
+  }
+  for (const { c } of list) if (!out.has(c.symbol)) out.set(c.symbol, { ok: false, why: "no compliance verdict" });
+  return out;
+}
+
+export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Promise<{ accepted: Accepted[]; rejected: Rejected[] }> {
+  const p = effectiveParams(rules);
+  const accepted: Accepted[] = [];
+  const rejected: Rejected[] = [];
+  const reject = (c: Candidate, why: string, score: number | null = null, sourceTrust: number | null = null) =>
+    rejected.push({ symbol: c.symbol, why, candidate: c, score, sourceTrust });
+
+  const [account, positions, openOrders, ourOpen] = await Promise.all([
+    alpaca.account(), alpaca.positions(), alpaca.orders("open"),
+    q<{ symbol: string }>("SELECT symbol FROM trades WHERE status IN ('pending','open')"),
+  ]);
+  const equity = Number(account.equity), cash = Number(account.cash);
+  const held = new Set<string>([...positions.map(x => x.symbol), ...openOrders.map(o => o.symbol), ...ourOpen.map(t => t.symbol)]);
+  const openCount = Math.max(new Set([...positions.map(x => x.symbol), ...ourOpen.map(t => t.symbol)]).size, ourOpen.length);
+
+  // Cash already promised to unfilled buy orders (cash balance doesn't reflect them yet).
+  const pendingBuys = openOrders.filter(o => o.side === "buy");
+  const pendingPx = await alpaca.latestTrades([...new Set(pendingBuys.map(o => o.symbol))]).catch(() => ({} as Record<string, number>));
+  const pendingBuyValue = pendingBuys.reduce((s, o) => s + (Number(o.qty) - Number(o.filled_qty || 0)) * (pendingPx[o.symbol] ?? 0) * 1.02, 0);
+
+  // 1) Per-candidate deterministic validation.
+  type Scored = { c: Candidate; price: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[] };
+  const scored: Scored[] = [];
+  const seen = new Set<string>();
+  for (const c of analysis.candidates) {
+    if (seen.has(c.symbol)) { reject(c, "duplicate candidate"); continue; }
+    seen.add(c.symbol);
+    if (!/^[A-Z]{1,5}(\.[A-Z])?$/.test(c.symbol)) { reject(c, "invalid symbol format"); continue; }
+    if (!c.news_ids.length) { reject(c, "no news cited"); continue; }
+    const bad = c.news_ids.filter(id => !analysis.batch.has(id));
+    if (bad.length) { reject(c, `cited news ids not in analysed batch: ${bad.join(",")}`); continue; }
+    const cited = c.news_ids.map(id => analysis.batch.get(id)!);
+    if (!c.catalyst.trim() || !c.thesis.trim()) { reject(c, "missing catalyst/thesis"); continue; }
+    if (c.expected_move_pct <= 0) { reject(c, "not a long thesis (expected move ≤ 0)"); continue; }
+    if (p.blockedSymbols.includes(c.symbol)) { reject(c, "symbol blocked by rules"); continue; }
+    if (held.has(c.symbol)) { reject(c, "already held or order pending"); continue; }
+
+    const asset = await alpaca.asset(c.symbol);
+    if (!asset) { reject(c, "unknown asset"); continue; }
+    if (!asset.tradable || asset.status !== "active") { reject(c, "asset not tradable/active"); continue; }
+    if (!ALLOWED_EXCHANGES.has(asset.exchange)) { reject(c, `exchange ${asset.exchange} not allowed`); continue; }
+    const sb = sectorBlocked(c, asset.name, p);
+    if (sb) { reject(c, `sector blocked by rules (${sb})`); continue; }
+
+    // The cited news must actually be about this company (guards against mis-attributed citations).
+    const about = cited.some(n => n.symbols.includes(c.symbol) || textMentionsCompany(`${n.headline} ${n.summary ?? ""}`, c.symbol, asset.name));
+    if (!about) { reject(c, "cited news does not mention this company"); continue; }
+
+    // Trust of the best cited source drives the score.
+    let sourceKey = cited[0].source_key, sourceTrust = 0;
+    for (const n of cited) {
+      const t = analysis.sources.get(n.source_key)?.trust ?? 0.5;
+      if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
+    }
+    const score = c.conviction * sourceTrust;
+    if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust); continue; }
+
+    const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
+    if (!price) { reject(c, "no price available", score, sourceTrust); continue; }
+    if (price < p.minPrice) { reject(c, `price $${price} < minPrice $${p.minPrice}`, score, sourceTrust); continue; }
+
+    scored.push({ c, price, score, sourceKey, sourceTrust, assetName: asset.name, cited });
+  }
+
+  // 2) Rank, then the investment head's free-text conditions (LLM compliance check, fail-closed).
+  scored.sort((a, b) => b.score - a.score);
+  const verdicts = await extraInstructionCheck(run, rules, scored.map(s => ({ c: s.c, assetName: s.assetName })));
+
+  // 3) Allocate slots and cash in score order.
+  let committed = 0;
+  for (const s of scored) {
+    const v = verdicts.get(s.c.symbol);
+    if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust); continue; }
+    if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust); continue; }
+    if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust); continue; }
+    const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, score: s.score, params: p });
+    if (size.qty < 1) { reject(s.c, `insufficient free cash (budget $${size.budget.toFixed(0)})`, s.score, s.sourceTrust); continue; }
+    committed += size.qty * s.price * 1.02;
+    accepted.push({ ...s.c, price: s.price, qty: size.qty, score: s.score, sourceKey: s.sourceKey, sourceTrust: s.sourceTrust, assetName: s.assetName, cited: s.cited, equity });
+  }
+
+  for (const r of rejected) {
+    await recordDecision({
+      runId: run.id, symbol: r.symbol, conviction: r.candidate.conviction, sourceTrust: r.sourceTrust, score: r.score,
+      action: "skip", reason: candReason(r.candidate), skipReason: r.why, newsIds: r.candidate.news_ids.filter(id => analysis.batch.has(id)),
+    });
+  }
+  run.note(`risk: ${accepted.length} accepted, ${rejected.length} rejected`, rejected.map(r => `${r.symbol}: ${r.why}`));
+  return { accepted, rejected };
+}

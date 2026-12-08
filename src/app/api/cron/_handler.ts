@@ -17,7 +17,7 @@ export async function runCron(req: Request, kind: string, steps: Step[]) {
       if (step === "inbox") out.inbox = await processInbox(run);
       if (step === "trade") out.trade = await tradingCycle(run);
       if (step === "exit") out.exit = await exitCycle(run, isLastPilotDay());
-      if (step === "report") { await sendDailyReport(run); out.report = "sent"; }
+      if (step === "report") { await run.flush(); await sendDailyReport(run); out.report = "sent"; }
       run.note(`step ${step} ok`, out[step]);
     } catch (e) {
       firstError ??= e;
