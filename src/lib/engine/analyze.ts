@@ -31,6 +31,7 @@ export type Analysis = {
 
 const MAX_ITEMS = 80;
 const SUMMARY_CHARS = 280;
+const SEC8K_SUMMARY_CHARS = 1700; // 8-K item list + opening of the press release (see sec8kText.ts)
 const PER_SOURCE_CAP = 35;
 const PILOT_TARGET_TRADES = 20;
 
@@ -99,7 +100,7 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
 
   const fmtNews = news.map(n => {
     const pub = n.published_at ? new Date(n.published_at).toISOString().slice(0, 16).replace("T", " ") + "Z" : "unknown";
-    const sum = (n.summary || "").slice(0, SUMMARY_CHARS);
+    const sum = (n.summary || "").slice(0, n.source_key === "sec_8k" ? SEC8K_SUMMARY_CHARS : SUMMARY_CHARS);
     return `[${n.id}] (${n.source_key}, ${pub}) ${n.symbols.length ? n.symbols.join(",") : "-"} | ${n.headline}${sum ? ` — ${sum}` : ""}`;
   }).join("\n");
 
@@ -116,7 +117,9 @@ ${[...sources.values()].map(s => s.manual_weight <= 0
 
 ## Current rules
 - Max holding period: ${params.maxHoldTradingDays} trading days (entry day counts as day 1).
-- Stop-loss ${params.stopLossPct}%, take-profit ${params.takeProfitPct}% (bracket orders).
+- Stop-loss ${params.stopLossPct}%, take-profit ${params.takeProfitPct}% (bracket orders). The take-profit is a CAP that locks in an
+  unusually large gain early, not a required move: positions also exit at market on their deadline, so a catalyst worth
+  +2-4% over the window is a valid trade. Judge candidates on expected move vs. the stop-loss risk.
 - Blocked symbols: ${params.blockedSymbols.join(", ") || "none"}. Blocked sectors: ${params.blockedSectors.join(", ") || "none"}.
 - Minimum price $${params.minPrice}. At most ${params.maxNewTradesPerRun} new positions this run.
 

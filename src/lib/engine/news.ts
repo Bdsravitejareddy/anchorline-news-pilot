@@ -8,6 +8,7 @@ import type { Run } from "../runs";
 import { decodeEntities, stripHtml } from "./util";
 import { extractTickers } from "./tickers";
 import { googleAlertsFromEmail, googleAlertsFromRss } from "./googleAlerts";
+import { fetch8kText, mapLimit } from "./sec8kText";
 
 export type NewsInput = {
   source_key: string; external_id: string | null; url: string; headline: string; summary: string | null;
@@ -156,7 +157,32 @@ async function sec8k(): Promise<NewsInput[]> {
       summary: items || null, symbols: [ticker], published_at,
     });
   }
-  return out;
+  return enrich8k(out);
+}
+
+// Which 8-K items are worth opening, most decision-relevant first.
+const ENRICH_PRIORITY = ["2.02", "1.01", "2.01", "8.01", "7.01", "1.02", "2.05", "2.06", "4.02", "5.02", "3.01"];
+const ENRICH_MAX = 25;
+
+/** Attach the press-release text to new material 8-Ks (skips ones already stored, so each filing is fetched once). */
+async function enrich8k(items: NewsInput[]): Promise<NewsInput[]> {
+  if (!items.length) return items;
+  const known = new Set((await q<{ url: string }>("SELECT url FROM news_items WHERE url = ANY($1)", [items.map(i => i.url)])).map(r => r.url));
+  const rank = (i: NewsInput) => {
+    const nos = [...(i.summary || "").matchAll(/Item (\d\.\d\d)/g)].map(x => x[1]);
+    const r = Math.min(...nos.map(n => { const k = ENRICH_PRIORITY.indexOf(n); return k < 0 ? 99 : k; }), 99);
+    return r;
+  };
+  const todo = items.filter(i => !known.has(i.url)).sort((a, b) => rank(a) - rank(b)).slice(0, ENRICH_MAX);
+  await mapLimit(todo, 3, async item => {
+    try {
+      const text = await fetch8kText(item.url, fetchText);
+      if (text) item.summary = `${item.summary ?? ""}${item.summary ? " | " : ""}Filing text: ${text}`;
+    } catch {
+      /* keep the item with its item-number summary */
+    }
+  });
+  return items;
 }
 
 async function fed(): Promise<NewsInput[]> {
