@@ -1,7 +1,7 @@
 // Exit management: enforce the holding deadline, rule changes, the per-stock cap and the pilot end.
-import { q } from "../db";
+import { q, one } from "../db";
 import { alpaca, type Order } from "../alpaca";
-import { getRules, nyDate, tradingLive } from "../config";
+import { env, getRules, nyDate, tradingLive } from "../config";
 import type { Run } from "../runs";
 import { effectiveParams, LIVE_ORDER_STATUSES, sleep, type TradeRow } from "./util";
 
@@ -19,6 +19,45 @@ async function cancelLegs(run: Run, entryOrderId: string | null): Promise<void> 
     entry = await alpaca.order(entryOrderId);
   }
   if (liveLegs(entry).length) throw new Error(`bracket legs still live after cancel: ${liveLegs(entry).map(l => `${l.id}:${l.status}`).join(",")}`);
+}
+
+/**
+ * Sell one open trade now: cancel its bracket legs, re-read the position, market-sell what we hold, record the exit.
+ * Caller must already have checked market open / live trading. Returns null if the position turned out to be flat.
+ */
+async function sellOpenTrade(run: Run, t: TradeRow, reason: string): Promise<ExitAction | null> {
+  await cancelLegs(run, t.entry_order_id);
+  // Re-read the position after cancelling: a leg may have filled in the meantime. Never sell more than we hold (no shorts).
+  const fresh = (await alpaca.positions()).find(x => x.symbol === t.symbol);
+  const qty = Math.floor(Number(fresh?.qty ?? 0));
+  if (qty <= 0) { run.note(`exits: ${t.symbol} already flat after leg cancel`); return null; }
+  const order = await alpaca.marketSell(t.symbol, qty, `anc-x-${run.id}-${t.symbol}-${Date.now()}`);
+  await q("UPDATE trades SET exit_order_id = $2, exit_reason = $3 WHERE id = $1", [t.id, order.id, reason]);
+  run.note(`exits: market sell ${qty} ${t.symbol} (${reason})`, { orderId: order.id });
+  return { symbol: t.symbol, qty, reason, orderId: order.id };
+}
+
+/**
+ * Close a single open trade immediately (e.g. a manual intervention from the Strategy page).
+ * Refuses — with a plain-language reason — when the market is closed, trading is not live (dry run),
+ * the trade isn't open, or an exit order is already working.
+ */
+export async function closeTrade(run: Run, tradeId: number, reason = "manual"): Promise<{ ok: boolean; message: string; action?: ExitAction }> {
+  const t = await one<TradeRow>("SELECT * FROM trades WHERE id = $1", [tradeId]);
+  if (!t) return { ok: false, message: `Trade #${tradeId} not found.` };
+  if (t.status !== "open") return { ok: false, message: `${t.symbol} is ${t.status}, not an open position — nothing to sell.` };
+  if (run.dryRun || !tradingLive()) return { ok: false, message: `Trading is not live (dry run until ${env.pilotStart()}), so no orders can be placed.` };
+  const clock = await alpaca.clock();
+  if (!clock.is_open) return { ok: false, message: `The market is closed (next open ${clock.next_open}); a market sell can't be placed now.` };
+  const position = (await alpaca.positions()).find(x => x.symbol === t.symbol);
+  if (!position || Number(position.qty) <= 0) return { ok: false, message: `No ${t.symbol} shares are held at the broker (already flat; the next reconcile will close the row).` };
+  if (t.exit_order_id) {
+    const ex = await alpaca.order(t.exit_order_id);
+    if (LIVE_ORDER_STATUSES.has(ex.status) || ex.status === "filled") return { ok: false, message: `An exit order for ${t.symbol} is already ${ex.status}.` };
+  }
+  const action = await sellOpenTrade(run, t, reason);
+  if (!action) return { ok: false, message: `${t.symbol} was already flat after cancelling its bracket legs.` };
+  return { ok: true, message: `Market sell of ${action.qty} ${t.symbol} submitted (order ${action.orderId}).`, action };
 }
 
 export async function runExits(run: Run, opts: { final: boolean }): Promise<ExitAction[]> {
@@ -97,15 +136,8 @@ export async function runExits(run: Run, opts: { final: boolean }): Promise<Exit
         continue;
       }
 
-      await cancelLegs(run, t.entry_order_id);
-      // Re-read the position after cancelling: a leg may have filled in the meantime. Never sell more than we hold (no shorts).
-      const fresh = (await alpaca.positions()).find(x => x.symbol === t.symbol);
-      const qty = Math.floor(Number(fresh?.qty ?? 0));
-      if (qty <= 0) { run.note(`exits: ${t.symbol} already flat after leg cancel`); continue; }
-      const order = await alpaca.marketSell(t.symbol, qty, `anc-x-${run.id}-${t.symbol}-${Date.now()}`);
-      await q("UPDATE trades SET exit_order_id = $2, exit_reason = $3 WHERE id = $1", [t.id, order.id, reason]);
-      actions.push({ symbol: t.symbol, qty, reason, orderId: order.id });
-      run.note(`exits: market sell ${qty} ${t.symbol} (${reason})`, { orderId: order.id });
+      const sold = await sellOpenTrade(run, t, reason);
+      if (sold) actions.push(sold);
     } catch (e) {
       const msg = String((e as Error)?.message || e).slice(0, 300);
       actions.push({ symbol: t.symbol, qty: Number(t.qty), reason: "error", error: msg });

@@ -50,6 +50,6 @@ export const ymd = (s: string | null | undefined) => {
 
 export const EXIT_REASON_LABEL: Record<string, string> = {
   deadline: "3-day holding limit reached", stop_loss: "stop-loss hit", take_profit: "profit target hit", news: "new news changed the view",
-  rule_change: "rule change from investment head", pilot_end: "pilot ended",
+  rule_change: "rule change from investment head", pilot_end: "pilot ended", manual: "closed manually from the Strategy page", position_cap: "trimmed: over the 10% position cap",
 };
 export const exitLabel = (r: string | null | undefined) => (r ? EXIT_REASON_LABEL[r] ?? r.replace(/_/g, " ") : DASH);

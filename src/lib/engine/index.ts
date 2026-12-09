@@ -14,7 +14,7 @@ import { effectiveParams, sleep } from "./util";
 
 export { reconcile } from "./reconcile";
 export { ingestNews } from "./news";
-export { runExits } from "./exits";
+export { runExits, closeTrade } from "./exits";
 export type { ExitAction } from "./exits";
 
 export type TradingCycleResult = {

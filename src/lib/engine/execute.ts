@@ -17,7 +17,7 @@ export function writeReason(a: Accepted, deadline: string, stop: number, tp: num
   const value = a.qty * a.price;
   return `Bought ${a.qty} ${a.symbol} (${a.assetName}) at ~$${a.price.toFixed(2)} (~$${value.toFixed(0)}, ${(100 * value / a.equity).toFixed(1)}% of equity) ` +
     `because of a specific news event: ${a.catalyst}. Thesis: ${a.thesis} Evidence: ${evidence}. ` +
-    `Score ${a.score.toFixed(2)} = conviction ${a.conviction.toFixed(2)} × ${a.sourceKey} trust ${a.sourceTrust.toFixed(2)}. ` +
+    `Score ${a.score.toFixed(2)} = conviction ${a.conviction.toFixed(2)} × ${a.sourceKey} effective trust ${a.sourceTrust.toFixed(2)}. ` +
     `Expected move +${a.expected_move_pct}% over ${a.horizon_days}d. Risks: ${a.risks || "n/a"}. ` +
     `Stop $${stop.toFixed(2)}, take-profit $${tp.toFixed(2)}, must be sold by ${deadline}.`;
 }
@@ -51,7 +51,7 @@ export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]):
     const stop = round2(a.price * (1 - p.stopLossPct / 100));
     const tp = round2(a.price * (1 + p.takeProfitPct / 100));
     const reason = writeReason(a, deadline, stop, tp);
-    const base = { runId: run.id, symbol: a.symbol, conviction: a.conviction, sourceTrust: a.sourceTrust, score: a.score, reason, newsIds: a.news_ids };
+    const base = { runId: run.id, symbol: a.symbol, conviction: a.conviction, sourceTrust: a.sourceTrust, score: a.score, reason, newsIds: a.news_ids, sourceKey: a.sourceKey };
 
     if (dry) {
       // Dry run: no orders, no trades rows — just the decision, flagged.

@@ -1,49 +1,64 @@
-import { getEquitySeries, getOverview, getTrades, safe, STARTING_CAPITAL, TARGET_TRADES } from "../../lib/metrics";
+import { safe } from "../../lib/metrics";
+import { buildInsights, getDashboard, largestPosition, verdict, STARTING_CAPITAL, TARGET_TRADES } from "../../lib/insights";
 import EquityChart from "../../components/EquityChart";
-import { Empty, Notice, Section, Stat } from "../../components/ui";
+import { Delta, Empty, Kpi, Kpis, PageHeader, Panel } from "../../components/ui";
 import { money, pct, signedMoney, signedPct, tone } from "../../components/format";
-import { statusLine } from "../../components/status";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function AnandPage() {
-  const trades = await safe(() => getTrades());
-  const [ov, series] = await Promise.all([safe(() => getOverview(trades.data)), safe(() => getEquitySeries())]);
-  const o = ov.data, s = o?.stats ?? null;
+export default async function OwnerSummary() {
+  const res = await safe(() => getDashboard());
+  const d = res.data;
+  if (!d) {
+    return (
+      <>
+        <PageHeader title="Owner summary" sub="The $100,000 paper pilot at a glance." />
+        <Empty error={res.error}>Numbers aren&apos;t available right now. They appear once the system is connected.</Empty>
+      </>
+    );
+  }
+  const o = d.overview, s = o?.stats;
+  const v = verdict(d);
+  const big = largestPosition(d);
+  const highlights = buildInsights(d, 6).filter(i => i.key !== "cost" && i.key !== "empty").slice(0, 3);
 
   return (
     <>
-      <div className="page-head">
-        <h1>Owner summary</h1>
-        <p>For Mr Anand: how the $100,000 paper pilot is doing, at a glance.</p>
-        <div className="status-line">{statusLine(o)}</div>
+      <PageHeader title="Owner summary" sub="The $100,000 paper pilot at a glance — for Mr Anand." />
+
+      <section className="panel ow-hero">
+        <div>
+          <div className="ow-label">Portfolio value</div>
+          <div className="ow-big">{money(o?.equity)}</div>
+          <div className="ow-ret">
+            {o?.pnl != null ? <><Delta n={o.pnl}>{signedMoney(o.pnl)} ({signedPct(o.totalReturnPct)})</Delta> <span className="muted">since the {money(STARTING_CAPITAL)} start</span></> : <span className="muted">Live value not available yet</span>}
+          </div>
+        </div>
+        <div className={`ow-verdict ${v.tone}`}>{v.text}</div>
+      </section>
+
+      <Kpis>
+        <Kpi label="vs the market (SPY)" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
+          foot={o?.spyReturnPct != null ? `SPY ${signedPct(o.spyReturnPct)} over the same days` : "Compared from the first trading day"} />
+        <Kpi label="Completed trades" value={`${s?.closed ?? 0} / ${TARGET_TRADES}`} meter={((s?.closed ?? 0) / TARGET_TRADES) * 100}
+          foot={`${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
+        <Kpi label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"} foot={s?.closed ? `${s.wins} of ${s.closed} made money` : "No closed trades yet"} />
+        <Kpi label="Biggest risk today" value={big ? pct(big.weightPct, 1) : "None"}
+          foot={big ? `${big.symbol} — cap is ${o?.rules?.params.maxPositionPct ?? 10}% per stock` : "No money in any single stock"} />
+      </Kpis>
+
+      <div className="cols cols-21">
+        <Panel title="Value over time" sub="Solid: our portfolio · dashed: same money in the S&P 500">
+          <EquityChart points={d.series?.points ?? []} baseline={STARTING_CAPITAL} height={200} compact />
+        </Panel>
+        <Panel title="Highlights">
+          <ul className="ow-bullets">
+            {highlights.map(h => <li key={h.key} className={h.tone}>{h.lead ? <b>{h.lead}</b> : null} {h.text}</li>)}
+          </ul>
+        </Panel>
       </div>
-
-      {!o || o.equity === null ? (
-        <Notice kind="warn">Live portfolio numbers are not available yet. They appear once the broker connection and database are configured.</Notice>
-      ) : null}
-
-      <div className="grid stats">
-        <Stat label="Total equity" value={money(o?.equity)} sub={`started at ${money(STARTING_CAPITAL)}`} />
-        <Stat label="Total return" value={signedPct(o?.totalReturnPct)} tone={tone(o?.totalReturnPct)} sub={signedMoney(o?.pnl)} />
-        <Stat label="vs S&P 500 (SPY)" value={signedPct(o?.alphaPct)} tone={tone(o?.alphaPct)} sub={`SPY over the pilot: ${signedPct(o?.spyReturnPct)}`} />
-        <Stat label="Completed trades" value={s ? `${s.closed} / ${TARGET_TRADES}` : "—"} sub="target: 20 over the week" />
-        <Stat label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"} sub={s ? `${s.wins} of ${s.closed} closed trades profitable` : undefined} />
-        <Stat label="Open positions" value={o?.openPositions ?? "—"} sub={s?.pending ? `${s.pending} order(s) pending` : undefined} />
-        <Stat label="Cash" value={pct(o?.cashPct, 1)} sub={money(o?.cash)} />
-        <Stat label="Realised P&L" value={signedMoney(s?.realizedPnl)} tone={tone(s?.realizedPnl)} sub="from closed trades" />
-      </div>
-
-      <div className="grid two">
-        <Stat label="Best trade" value={s?.best ? `${s.best.symbol} ${signedMoney(s.best.pnl)}` : "—"} tone={tone(s?.best?.pnl)} sub={s?.best ? `${signedPct(s.best.return_pct)} · ${s.best.catalyst}` : "no closed trades yet"} />
-        <Stat label="Worst trade" value={s?.worst ? `${s.worst.symbol} ${signedMoney(s.worst.pnl)}` : "—"} tone={tone(s?.worst?.pnl)} sub={s?.worst ? `${signedPct(s.worst.return_pct)} · ${s.worst.catalyst}` : "no closed trades yet"} />
-      </div>
-      <div style={{ height: 18 }} />
-
-      <Section title="Portfolio value over time">
-        {series.data ? <EquityChart points={series.data.points} baseline={STARTING_CAPITAL} /> : <Empty error={series.error}>Equity history not available yet.</Empty>}
-      </Section>
+      <p className="muted small">Paper trading: simulated money, no family savings at risk. Not investment advice.</p>
     </>
   );
 }

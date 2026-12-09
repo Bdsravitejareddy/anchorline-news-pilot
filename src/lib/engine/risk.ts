@@ -13,16 +13,18 @@ export type Accepted = Candidate & {
   price: number; qty: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[];
   equity: number;
 };
-export type Rejected = { symbol: string; why: string; candidate: Candidate; score: number | null; sourceTrust: number | null };
+export type Rejected = { symbol: string; why: string; candidate: Candidate; score: number | null; sourceTrust: number | null; sourceKey?: string | null };
 
 export async function recordDecision(d: {
   runId: number; symbol: string; conviction: number | null; sourceTrust: number | null; score: number | null;
-  action: "buy" | "skip"; reason: string; skipReason: string | null; newsIds: number[];
+  action: "buy" | "skip"; reason: string; skipReason: string | null; newsIds: number[]; sourceKey?: string | null;
 }) {
+  // source_trust is the effective trust used in the score; learned_trust / manual_weight snapshot its two factors.
   await q(
-    `INSERT INTO decisions (run_id, symbol, conviction, source_trust, score, action, reason, skip_reason, news_ids)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int[])`,
-    [d.runId, d.symbol, d.conviction, d.sourceTrust, d.score, d.action, d.reason, d.skipReason, d.newsIds],
+    `INSERT INTO decisions (run_id, symbol, conviction, source_trust, score, action, reason, skip_reason, news_ids, source_key, learned_trust, manual_weight)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::int[],$10,
+       (SELECT trust FROM sources WHERE key = $10), (SELECT manual_weight FROM sources WHERE key = $10))`,
+    [d.runId, d.symbol, d.conviction, d.sourceTrust, d.score, d.action, d.reason, d.skipReason, d.newsIds, d.sourceKey ?? null],
   ).catch(e => console.error("decision insert failed", e));
 }
 
@@ -59,8 +61,8 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   const p = effectiveParams(rules);
   const accepted: Accepted[] = [];
   const rejected: Rejected[] = [];
-  const reject = (c: Candidate, why: string, score: number | null = null, sourceTrust: number | null = null) =>
-    rejected.push({ symbol: c.symbol, why, candidate: c, score, sourceTrust });
+  const reject = (c: Candidate, why: string, score: number | null = null, sourceTrust: number | null = null, sourceKey: string | null = null) =>
+    rejected.push({ symbol: c.symbol, why, candidate: c, score, sourceTrust, sourceKey });
 
   const [account, positions, openOrders, ourOpen] = await Promise.all([
     alpaca.account(), alpaca.positions(), alpaca.orders("open"),
@@ -103,18 +105,18 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     const about = cited.some(n => n.symbols.includes(c.symbol) || textMentionsCompany(`${n.headline} ${n.summary ?? ""}`, c.symbol, asset.name));
     if (!about) { reject(c, "cited news does not mention this company"); continue; }
 
-    // Trust of the best cited source drives the score.
+    // Effective trust (learned × manual weight) of the best cited source drives the score.
     let sourceKey = cited[0].source_key, sourceTrust = 0;
     for (const n of cited) {
       const t = analysis.sources.get(n.source_key)?.trust ?? 0.5;
       if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
     }
     const score = c.conviction * sourceTrust;
-    if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust); continue; }
+    if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
-    if (!price) { reject(c, "no price available", score, sourceTrust); continue; }
-    if (price < p.minPrice) { reject(c, `price $${price} < minPrice $${p.minPrice}`, score, sourceTrust); continue; }
+    if (!price) { reject(c, "no price available", score, sourceTrust, sourceKey); continue; }
+    if (price < p.minPrice) { reject(c, `price $${price} < minPrice $${p.minPrice}`, score, sourceTrust, sourceKey); continue; }
 
     scored.push({ c, price, score, sourceKey, sourceTrust, assetName: asset.name, cited });
   }
@@ -127,11 +129,11 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   let committed = 0;
   for (const s of scored) {
     const v = verdicts.get(s.c.symbol);
-    if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust); continue; }
-    if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust); continue; }
-    if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust); continue; }
+    if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust, s.sourceKey); continue; }
+    if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
+    if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, score: s.score, params: p });
-    if (size.qty < 1) { reject(s.c, `insufficient free cash (budget $${size.budget.toFixed(0)})`, s.score, s.sourceTrust); continue; }
+    if (size.qty < 1) { reject(s.c, `insufficient free cash (budget $${size.budget.toFixed(0)})`, s.score, s.sourceTrust, s.sourceKey); continue; }
     committed += size.qty * s.price * 1.02;
     accepted.push({ ...s.c, price: s.price, qty: size.qty, score: s.score, sourceKey: s.sourceKey, sourceTrust: s.sourceTrust, assetName: s.assetName, cited: s.cited, equity });
   }
@@ -139,7 +141,7 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   for (const r of rejected) {
     await recordDecision({
       runId: run.id, symbol: r.symbol, conviction: r.candidate.conviction, sourceTrust: r.sourceTrust, score: r.score,
-      action: "skip", reason: candReason(r.candidate), skipReason: r.why, newsIds: r.candidate.news_ids.filter(id => analysis.batch.has(id)),
+      action: "skip", reason: candReason(r.candidate), skipReason: r.why, sourceKey: r.sourceKey ?? null, newsIds: r.candidate.news_ids.filter(id => analysis.batch.has(id)),
     });
   }
   run.note(`risk: ${accepted.length} accepted, ${rejected.length} rejected`, rejected.map(r => `${r.symbol}: ${r.why}`));

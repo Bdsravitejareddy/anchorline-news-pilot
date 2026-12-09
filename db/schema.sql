@@ -125,3 +125,19 @@ INSERT INTO families (id, name, contact, share_pct) VALUES
  (11,'Raghavan Family','Point of contact: D. Raghavan',6.0),(12,'Murugesan Family','Point of contact: T. Murugesan',5.5),
  (13,'Elango Family','Point of contact: J. Elango',5.0),(14,'Arumugam Family','Point of contact: B. Arumugam',4.5)
 ON CONFLICT (id) DO NOTHING;
+
+-- Strategy page: manual source weights and the public intervention log (idempotent, additive).
+-- Effective trust used by the engine = clamp(learned trust × manual_weight, 0, 1); weight 0 mutes the source.
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS manual_weight REAL NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS interventions (
+  id SERIAL PRIMARY KEY,
+  action TEXT NOT NULL,                 -- pause | resume | source_weight | params | block | unblock | add_instruction | remove_instruction | close_position | run_analysis
+  detail JSONB NOT NULL DEFAULT '{}',
+  actor TEXT NOT NULL DEFAULT 'dashboard',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS interventions_created ON interventions(created_at DESC);
+-- Which source drove each decision's score, and its learned trust / manual weight at that moment.
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS source_key TEXT;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS learned_trust REAL;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS manual_weight REAL;

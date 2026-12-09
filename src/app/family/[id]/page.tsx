@@ -1,94 +1,118 @@
 import Link from "next/link";
-import { getEquitySeries, getFamily, getOverview, getRules, getTrades, safe, STARTING_CAPITAL, type Trade } from "../../../lib/metrics";
+import { getFamily, safe } from "../../../lib/metrics";
+import { familyStories, getDashboard, getRecentDryIdeas, STARTING_CAPITAL } from "../../../lib/insights";
 import EquityChart from "../../../components/EquityChart";
-import RulesBox from "../../../components/RulesBox";
-import { Empty, Notice, Section, Stat } from "../../../components/ui";
-import { dayNY, exitLabel, money, signedMoney, signedPct, tone } from "../../../components/format";
+import { Delta, Empty, Kpi, Kpis, PageHeader, Panel, Pill } from "../../../components/ui";
+import { money, signedMoney, signedPct, tone, ymd } from "../../../components/format";
+import type { Rules } from "../../../lib/config";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-function story(t: Trade, k: number) {
-  const bought = t.entry_at ? `Bought ${t.symbol} on ${dayNY(t.entry_at)}` : `Placed an order to buy ${t.symbol}`;
-  const why = t.catalyst ? ` after this news: ${t.catalyst}.` : ".";
-  if (t.status === "closed") {
-    const res = t.return_pct !== null ? ` The stock moved ${signedPct(t.return_pct)}` : "";
-    const yours = t.pnl !== null ? `; your family's share of the result: ${signedMoney(t.pnl * k, true)}.` : ".";
-    return `${bought}${why} Sold on ${dayNY(t.exit_at)} (${exitLabel(t.exit_reason)}).${res}${res ? yours : ""}`;
-  }
-  if (t.status === "open") return `${bought}${why} Still held; it will be sold within 3 trading days at the latest.`;
-  if (t.status === "pending") return `${bought}${why} The order is waiting to be filled.`;
-  return `An order to buy ${t.symbol} was cancelled before it was filled — no money changed hands.`;
+function Protections({ rules }: { rules: Rules | null | undefined }) {
+  const p = rules?.params;
+  const items = [
+    { ico: "▣", title: `No more than ${p?.maxPositionPct ?? 10}% in any one stock`, body: "So a single bad surprise can only touch a small slice of the portfolio." },
+    { ico: "◍", title: `At least ${p?.minCashPct ?? 10}% always kept in cash`, body: "The system never puts all of the money to work at once." },
+    { ico: "⛉", title: `Automatic safety exit at about −${p?.stopLossPct ?? 4}%`, body: "If a stock falls that far after we buy it, it is sold on its own — no waiting." },
+    { ico: "◷", title: `Every stock sold within ${p?.maxHoldTradingDays ?? 3} trading days`, body: "Short, news-driven holds only. Nothing is left sitting in the portfolio." },
+  ];
+  return (
+    <Panel title="How this pilot protects your money">
+      <ul className="fam-protect">
+        {items.map(i => (
+          <li key={i.title}><span className="fam-ico" aria-hidden>{i.ico}</span><div><b>{i.title}</b><div className="muted small">{i.body}</div></div></li>
+        ))}
+      </ul>
+      {p?.tradingPaused ? <p className="small" style={{ marginBottom: 0 }}><Pill tone="warn">New buying is paused</Pill> by the investment head for now.</p> : null}
+      <p className="muted small" style={{ marginBottom: 0 }}>This is a paper-trading test: the money is simulated and no family savings are at risk.</p>
+    </Panel>
+  );
 }
 
 export default async function FamilyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const fam = await safe(() => getFamily(Number(id)));
-  const trades = await safe(() => getTrades(200));
-  const [ov, series, rules] = await Promise.all([safe(() => getOverview(trades.data)), safe(() => getEquitySeries()), safe(() => getRules())]);
+  const [fam, dash, ideas] = await Promise.all([safe(() => getFamily(Number(id))), safe(() => getDashboard()), safe(() => getRecentDryIdeas(7))]);
+  const f = fam.data, d = dash.data;
 
-  const f = fam.data;
   if (!f) {
     return (
       <>
-        <div className="page-head"><h1>Family view</h1></div>
+        <PageHeader title="Family view" />
         <Empty error={fam.error}>
-          {fam.error ? "Family details are not available yet." : `No family with id ${id}.`} <Link href="/family">See all families</Link>.
+          {fam.error ? "Family details are not available yet." : `We couldn't find family #${id}.`} <Link href="/family">See all families</Link>.
         </Empty>
-        <div style={{ height: 18 }} />
-        <Section title="How the pilot works">
-          <RulesBox rules={rules.data} />
-        </Section>
+        <div style={{ height: 20 }} />
+        <Protections rules={d?.overview?.rules} />
       </>
     );
   }
 
   const k = f.share_pct / 100;
-  const o = ov.data;
+  const o = d?.overview ?? null;
   const start = STARTING_CAPITAL * k;
   const value = o?.equity != null ? o.equity * k : null;
   const gain = value !== null ? value - start : null;
-  const recent = (trades.data ?? []).filter(t => t.status !== "cancelled" || t.entry_at).slice(0, 15);
+  const stories = familyStories(d?.trades ?? [], ideas.data ?? [], k, 7);
+  const contact = f.contact.replace(/^Point of contact:\s*/i, "");
+  const before = d?.clock.phase === "before";
 
   return (
     <>
-      <div className="page-head">
-        <h1>{f.name}</h1>
-        <p>{f.contact} · Your family holds {f.share_pct}% of the Anchorline news-driven pilot portfolio.</p>
-      </div>
+      <PageHeader title={f.name}
+        sub={<>Prepared for {contact}. Your family holds <b>{f.share_pct}%</b> of Anchorline&apos;s news-driven pilot portfolio.</>}
+        actions={<Link href="/family" className="btn sm">All families</Link>} />
 
-      {value === null ? <Notice kind="warn">Live portfolio values are not available yet. They will appear here once the pilot is running.</Notice> : null}
+      <section className="panel ow-hero fam-hero">
+        <div>
+          <div className="ow-label">Your family&apos;s share today</div>
+          <div className="ow-big">{money(value, true)}</div>
+          <div className="ow-ret">
+            {gain !== null
+              ? <><Delta n={gain}>{signedMoney(gain, true)}</Delta> <span className="muted">since your starting {money(start)}</span></>
+              : <span className="muted">Your starting amount: {money(start)}. Today&apos;s value will appear once the system is connected.</span>}
+          </div>
+        </div>
+        <div className="fam-note">
+          {before
+            ? <>The pilot starts on <b>{ymd(d?.clock.start)}</b>. Until then the system is practising — no money is being used.</>
+            : o?.alphaPct != null
+              ? <>Over the same days, simply holding the S&amp;P 500 would have returned <b>{signedPct(o.spyReturnPct)}</b>. Your share returned <b className={tone(o.totalReturnPct)}>{signedPct(o.totalReturnPct)}</b>.</>
+              : <>Results are compared with simply holding the S&amp;P 500 over the same days.</>}
+        </div>
+      </section>
 
-      <div className="grid stats">
-        <Stat label="Your share today" value={money(value, true)} sub={`started at ${money(start, true)}`} />
-        <Stat label="Gain / loss" value={signedMoney(gain, true)} tone={tone(gain)} />
-        <Stat label="Return" value={signedPct(o?.totalReturnPct)} tone={tone(o?.totalReturnPct)} sub={o?.spyReturnPct != null ? `S&P 500 over the same days: ${signedPct(o.spyReturnPct)}` : undefined} />
-      </div>
+      <Kpis>
+        <Kpi label="Started with" value={money(start)} foot={`${f.share_pct}% of $100,000`} />
+        <Kpi label="Gain / loss" value={signedMoney(gain, true)} tone={(tone(gain) as "pos" | "neg" | "") || ""} foot={o?.totalReturnPct != null ? signedPct(o.totalReturnPct) : "—"} />
+        <Kpi label="Compared with the market" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
+          foot={o?.alphaPct != null ? (o.alphaPct >= 0 ? "ahead of the S&P 500" : "behind the S&P 500") : before ? "from the first trading day" : "not available yet"} />
+      </Kpis>
 
-      <Section title="Value of your share over time">
-        {series.data ? <EquityChart points={series.data.points} scale={k} baseline={STARTING_CAPITAL} /> : <Empty error={null}>History not available yet.</Empty>}
-      </Section>
-
-      <div className="grid two">
-        <Section title="Recent trades">
-          {!recent.length ? (
-            <Empty>No trades yet. The pilot trades on US market days 14–18 December 2026.</Empty>
-          ) : (
-            recent.map(t => (
-              <div key={t.id} className="trade-story">
-                <div className="head">
-                  <span>{t.symbol}</span>
-                  {t.status === "closed" && t.return_pct !== null ? <span className={tone(t.return_pct)}>{signedPct(t.return_pct)}</span> : <span className="muted small">{t.status === "open" ? "held" : t.status}</span>}
-                </div>
-                <p className="small">{story(t, k)}</p>
-              </div>
-            ))
-          )}
-        </Section>
-        <Section title="How the pilot works">
-          <RulesBox rules={rules.data} />
-          <p className="muted small" style={{ marginTop: 12 }}>This is a paper-trading test: the money is simulated and no family savings are at risk.</p>
-        </Section>
+      <div className="cols cols-21">
+        <div className="stack">
+          <Panel title="Your share over time" sub="Solid line: your family's share · dashed: the same money in the S&P 500">
+            <EquityChart points={d?.series?.points ?? []} scale={k} baseline={STARTING_CAPITAL} height={240} label="Your share" />
+          </Panel>
+          <Panel title="What the system did for you this week">
+            {stories.length ? (
+              <ul className="fam-stories">
+                {stories.map(s => (
+                  <li key={s.key} className={s.tone}>
+                    <div className="fam-story-head"><b>{s.title}</b>{s.when ? <span className="muted small">{s.when}</span> : null}</div>
+                    <p>{s.body}</p>
+                    {s.result ? <div className={`fam-result ${s.tone}`}>{s.result}</div> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty>{before ? `Nothing yet — trading begins ${ymd(d?.clock.start)}. We'll describe every trade here in plain words.` : "No trades this week yet."}</Empty>
+            )}
+          </Panel>
+        </div>
+        <div className="stack">
+          <Protections rules={o?.rules} />
+        </div>
       </div>
     </>
   );

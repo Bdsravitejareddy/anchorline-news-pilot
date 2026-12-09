@@ -11,10 +11,16 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 6. **Learn** — each closed trade updates its source's trust and gets an AI post-mortem lesson (`learn.ts`).
 7. **Email** — only authenticated mail from the investment head's address can change the rules; others are logged and ignored. Daily report before US open (`src/lib/email/`).
 
-## Dashboards
-- `/karthik` — every trade, reason, news links, skipped ideas, source trust, rules & change log, emails, runs, **daily running cost**
-- `/family/1` — a client family's share of the portfolio (all 14 at `/family`)
-- `/anand` — owner summary
+## Dashboard
+| Page | What it shows |
+|---|---|
+| `/` Overview | Plain-language insights, KPIs (value, vs SPY, trades /20, win rate, cash, positions), equity curve, open positions, next runs |
+| `/strategy` | What the AI recommends now and why (conviction × trust vs threshold), rejected ideas, source weights, **interventions** (password: `ADMIN_PASSWORD`, falls back to `CRON_SECRET`) — every change is logged and reported |
+| `/trades`, `/trades/[id]` | All trades and ideas; per-trade evidence, price levels, outcome vs SPY, lesson |
+| `/sources` | Learned trust, manual weight, record and trust history per news source |
+| `/activity` | Runs, emails in/out, rule changes and interventions |
+| `/costs` | AI cost per day / per trade (infrastructure is free tier) |
+| `/family/1`, `/anand` | Client-family view (one of 14) and owner summary |
 
 ## Schedule (Vercel Cron, UTC, Mon–Fri; December = EST)
 | Job | UTC | New York | India | Steps |

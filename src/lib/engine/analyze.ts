@@ -9,7 +9,13 @@ import { clamp, dateStr, effectiveParams, num, tradingDaysLeft } from "./util";
 export type NewsRow = {
   id: number; source_key: string; url: string; headline: string; summary: string | null; symbols: string[]; published_at: string | null;
 };
-export type SourceRow = { key: string; name: string; kind: string; trust: number; trades: number; wins: number; cum_alpha: number };
+/** `trust` is the EFFECTIVE trust used for scoring = clamp(learned × manual_weight, 0, 1). Learning only ever updates learned_trust. */
+export type SourceRow = {
+  key: string; name: string; kind: string; trust: number; learned_trust: number; manual_weight: number;
+  trades: number; wins: number; cum_alpha: number;
+};
+
+export const effectiveTrust = (learned: number, weight: number) => clamp(learned * weight, 0, 1);
 
 export type Candidate = {
   symbol: string; news_ids: number[]; catalyst: string; thesis: string; conviction: number;
@@ -59,8 +65,11 @@ Return ONLY JSON of the form:
 "no_trade_reason":"if candidates is empty, why; else null"}`;
 
 export async function loadSources(): Promise<Map<string, SourceRow>> {
-  const rows = await q<SourceRow>("SELECT key, name, kind, trust, trades, wins, cum_alpha FROM sources");
-  return new Map(rows.map(r => [r.key, { ...r, trust: Number(r.trust) }]));
+  const rows = await q<Omit<SourceRow, "learned_trust">>("SELECT key, name, kind, trust, COALESCE(manual_weight, 1) AS manual_weight, trades, wins, cum_alpha FROM sources");
+  return new Map(rows.map(r => {
+    const learned = Number(r.trust), weight = Number(r.manual_weight);
+    return [r.key, { ...r, learned_trust: learned, manual_weight: weight, trust: effectiveTrust(learned, weight) }];
+  }));
 }
 
 export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
@@ -72,6 +81,7 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
     `SELECT id, source_key, url, headline, summary, symbols, published_at FROM (
        SELECT *, row_number() OVER (PARTITION BY source_key ORDER BY (cardinality(symbols) > 0 OR source_key = 'google_alerts') DESC, COALESCE(published_at, fetched_at) DESC) AS rn
        FROM news_items WHERE analyzed = false AND COALESCE(published_at, fetched_at) > now() - interval '24 hours'
+         AND source_key NOT IN (SELECT key FROM sources WHERE manual_weight <= 0)  -- weight 0 = source muted from the dashboard
      ) t WHERE rn <= $2  -- per-source cap so 8-K volume can't crowd out the newswires
      ORDER BY (cardinality(symbols) > 0 OR source_key = 'google_alerts') DESC, COALESCE(published_at, fetched_at) DESC LIMIT $1`, [MAX_ITEMS, PER_SOURCE_CAP]);
   const batch = new Map(news.map(n => [n.id, n]));
@@ -99,8 +109,10 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
 
   const prompt = `Today (New York): ${nyDate()}.
 
-## Source reliability (learned from our realised alpha; 0..1)
-${[...sources.values()].map(s => `- ${s.key}: ${s.name} — trust ${s.trust.toFixed(2)} (${s.trades} trades, ${s.wins} beat SPY)`).join("\n")}
+## Source reliability (0..1). Effective trust = learned trust (from our realised alpha) × manual weight set by the desk; candidates are scored with the effective trust.
+${[...sources.values()].map(s => s.manual_weight <= 0
+    ? `- ${s.key}: ${s.name} — MUTED by the desk (manual weight 0); its items are excluded`
+    : `- ${s.key}: ${s.name} — effective trust ${s.trust.toFixed(2)} (learned ${s.learned_trust.toFixed(2)} × manual weight ${s.manual_weight.toFixed(1)}; ${s.trades} trades, ${s.wins} beat SPY)`).join("\n")}
 
 ## Current rules
 - Max holding period: ${params.maxHoldTradingDays} trading days (entry day counts as day 1).
