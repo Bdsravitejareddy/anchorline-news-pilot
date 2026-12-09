@@ -2,25 +2,40 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const LINKS = [
-  { href: "/", label: "Overview" },
-  { href: "/karthik", label: "Karthik" },
-  { href: "/family", label: "Family" },
-  { href: "/anand", label: "Mr Anand" },
+const GROUPS = [
+  { label: "Pilot", links: [
+    { href: "/", label: "Overview", ico: "◎" },
+    { href: "/strategy", label: "Strategy", ico: "◈" },
+    { href: "/trades", label: "Trades", ico: "⇄" },
+    { href: "/sources", label: "Sources", ico: "◉" },
+    { href: "/activity", label: "Activity", ico: "≡" },
+    { href: "/costs", label: "Costs", ico: "$" },
+  ] },
+  { label: "Stakeholder views", links: [
+    { href: "/family/1", label: "Family view", ico: "⌂" },
+    { href: "/anand", label: "Owner summary", ico: "★" },
+  ] },
 ];
 
 export default function Nav() {
   const path = usePathname() || "/";
+  const isActive = (href: string) =>
+    href === "/" ? path === "/" : href === "/family/1" ? path.startsWith("/family") : path.startsWith(href);
   return (
-    <nav className="nav" aria-label="Main">
-      {LINKS.map(l => {
-        const active = l.href === "/" ? path === "/" : path.startsWith(l.href);
-        return (
-          <Link key={l.href} href={l.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
-            {l.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      {GROUPS.map(g => (
+        <nav className="side-group" key={g.label} aria-label={g.label}>
+          <div className="side-label">{g.label}</div>
+          {g.links.map(l => {
+            const active = isActive(l.href);
+            return (
+              <Link key={l.href} href={l.href} className={`side-link${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+                <span className="ico" aria-hidden>{l.ico}</span>{l.label}
+              </Link>
+            );
+          })}
+        </nav>
+      ))}
+    </>
   );
 }
