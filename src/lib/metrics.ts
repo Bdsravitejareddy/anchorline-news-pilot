@@ -275,7 +275,7 @@ export type EmailRow = {
 };
 export async function getEmails(limit = 100): Promise<EmailRow[]> {
   const rows = await q(
-    "SELECT id, direction, from_addr, to_addr, subject, body, authenticated, classification, action_taken, received_at FROM emails ORDER BY received_at DESC, id DESC LIMIT $1", [limit]);
+    "SELECT id, direction, from_addr, to_addr, subject, body, authenticated, classification, action_taken, received_at FROM emails WHERE classification IS DISTINCT FROM 'ignored' ORDER BY received_at DESC, id DESC LIMIT $1", [limit]);
   return rows.map(r => ({
     id: Number(r.id), direction: String(r.direction), from_addr: str(r.from_addr), to_addr: str(r.to_addr), subject: str(r.subject),
     body: str(r.body), authenticated: r.authenticated === null || r.authenticated === undefined ? null : Boolean(r.authenticated),

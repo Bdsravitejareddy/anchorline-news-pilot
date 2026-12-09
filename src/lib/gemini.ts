@@ -2,18 +2,31 @@ import { GoogleGenAI } from "@google/genai";
 import { q } from "./db";
 
 const model = () => process.env.GEMINI_MODEL || "gemini-2.5-flash";
-let _ai: GoogleGenAI | null = null;
-function ai() {
-  if (!_ai) {
-    if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY not set");
-    _ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// GEMINI_API_KEYS (comma-separated) lets us fall back to another key on rate limits / quota errors.
+const keys = () => (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "").split(",").map(k => k.trim()).filter(Boolean);
+const clients = new Map<string, GoogleGenAI>();
+function ai(key: string) {
+  if (!clients.has(key)) clients.set(key, new GoogleGenAI({ apiKey: key }));
+  return clients.get(key)!;
+}
+async function generate(params: Parameters<GoogleGenAI["models"]["generateContent"]>[0]) {
+  const ks = keys();
+  if (!ks.length) throw new Error("GEMINI_API_KEY not set");
+  let last: unknown;
+  for (const k of ks) {
+    try { return await ai(k).models.generateContent(params); }
+    catch (e) {
+      last = e;
+      const msg = String((e as Error)?.message || e);
+      if (!/429|quota|RESOURCE_EXHAUSTED|503|UNAVAILABLE|overloaded|500|INTERNAL/i.test(msg)) throw e;
+    }
   }
-  return _ai;
+  throw last;
 }
 
 /** Ask Gemini for JSON. Records token usage + cost in ai_usage. Throws on unparsable output. */
 export async function askJson<T>(opts: { purpose: string; runId?: number | null; system: string; prompt: string; temperature?: number }): Promise<T> {
-  const res = await ai().models.generateContent({
+  const res = await generate({
     model: model(),
     contents: opts.prompt,
     config: { systemInstruction: opts.system, responseMimeType: "application/json", temperature: opts.temperature ?? 0.2 },

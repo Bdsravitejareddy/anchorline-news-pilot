@@ -66,9 +66,24 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
   try {
     const lock = await client.getMailboxLock("INBOX");
     try {
-      const found = await client.search({ seen: false }, { uid: true });
-      const uids = (Array.isArray(found) ? found : []).sort((a, b) => a - b).slice(0, MAX_PER_RUN);
-      run.note(`inbox: ${uids.length} unseen message(s)`);
+      // Only look at recent mail (this may be a personal inbox with years of unread mail).
+      const lookbackDays = Number(process.env.INBOX_LOOKBACK_DAYS || 2);
+      const since = new Date(Date.now() - lookbackDays * 86400_000);
+      const found = await client.search({ seen: false, since }, { uid: true });
+      const recent = Array.isArray(found) ? found : [];
+      if (!recent.length) { run.note("inbox: no recent unseen mail"); return { processed, ruleChanges }; }
+
+      // Cheap envelope pass: drop messages already handled, put authorized senders first.
+      const envs = await client.fetchAll(recent, { uid: true, envelope: true }, { uid: true });
+      const ids = envs.map(e => (e.envelope?.messageId || "").trim()).filter(Boolean);
+      const known = new Set(ids.length
+        ? (await q<{ message_id: string }>("SELECT message_id FROM emails WHERE message_id = ANY($1)", [ids])).map(r => r.message_id)
+        : []);
+      const authorizedList = env.authorizedSenders();
+      const fresh = envs.filter(e => !known.has((e.envelope?.messageId || "").trim()));
+      const isAuth = (e: typeof envs[number]) => authorizedList.includes(normAddr(e.envelope?.from?.[0]?.address));
+      const uids = [...fresh.filter(isAuth), ...fresh.filter(e => !isAuth(e))].map(e => e.uid).slice(0, MAX_PER_RUN);
+      run.note(`inbox: ${recent.length} recent unseen, ${uids.length} new to process`);
       if (!uids.length) return { processed, ruleChanges };
 
       // source fetch uses BODY.PEEK, so messages stay unseen until we explicitly flag them.
@@ -149,7 +164,19 @@ function toInbound(uid: number, parsed: ParsedMail, source: Buffer): Inbound {
 
 type Outcome = { handled: boolean; markSeen: boolean; ruleChange?: string };
 
+const PILOT_RELATED = /\b(anchorline|pilot|portfolio|trad(e|es|ing)|stocks?|shares?|buy|sell|position|karthik|anand|committee)\b/i;
+
+const PILOT_NAMED = /\b(anchorline|pilot|karthik|anand|committee)\b/i;
+
 async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
+  // Unrelated mail from anyone not authorized (e.g. personal mail in a shared inbox): record only that we
+  // skipped it — no subject/body stored (the email log is shown on the dashboard), no reply, left unread.
+  if (!m.authorized && !m.ownMessage && (m.automated || !PILOT_RELATED.test(`${m.subject}\n${m.body}`))) {
+    await q(`INSERT INTO emails (direction, message_id, classification, action_taken)
+             VALUES ('in',$1,'ignored','unrelated mail from a non-authorized sender — not stored, no action') ON CONFLICT (message_id) DO NOTHING`,
+      [m.messageId]);
+    return { handled: false, markSeen: false };
+  }
   // Idempotency: claim the message id first. If it's already in the table we've processed it before.
   const row = await one<{ id: number }>(
     `INSERT INTO emails (direction, message_id, from_addr, to_addr, subject, body, authenticated, classification, action_taken)
@@ -175,7 +202,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
         ? `sender ${m.from || "(unknown)"} is not on the authorized list`
         : `sender address is authorized but authentication failed (${m.authDetail}) — possible spoof`;
       let action = `unauthorized: ${why}; no rule change`;
-      if (!m.automated && m.from) {
+      if (!m.automated && m.from && PILOT_NAMED.test(`${m.subject}\n${m.body}`)) {
         const recent = await one(
           `SELECT 1 FROM emails WHERE direction='out' AND lower(to_addr)=$1 AND action_taken LIKE 'unauthorized-reply%'
            AND received_at > now() - interval '24 hours' LIMIT 1`, [m.from]);
@@ -188,7 +215,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
             action += `; reply failed: ${String((e as Error)?.message || e)}`;
           }
         }
-      } else action += "; no reply (automated sender)";
+      } else action += m.automated ? "; no reply (automated sender)" : "; no reply (does not mention the pilot)";
       await finish("unauthorized", action);
       run.note(`inbox: unauthorized email from ${m.from}`, { subject: m.subject, why });
       return { handled: true, markSeen: true };

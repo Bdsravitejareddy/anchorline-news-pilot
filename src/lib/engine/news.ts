@@ -13,7 +13,7 @@ export type NewsInput = {
   symbols: string[]; published_at: string | null;
 };
 
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 20000;
 const MAX_AGE_HOURS = 36; // don't store stale items; analysis only looks at the last 24h anyway
 
 // Feed URLs verified with curl on 2026-12-08. GlobeNewswire RSS returned 403 (Akamai bot block) and was dropped;
