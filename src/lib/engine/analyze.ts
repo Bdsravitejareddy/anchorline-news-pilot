@@ -70,10 +70,10 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
   // Freshest unanalysed items, company-specific first; a few macro items for context.
   const news = await q<NewsRow>(
     `SELECT id, source_key, url, headline, summary, symbols, published_at FROM (
-       SELECT *, row_number() OVER (PARTITION BY source_key ORDER BY (cardinality(symbols) > 0) DESC, COALESCE(published_at, fetched_at) DESC) AS rn
+       SELECT *, row_number() OVER (PARTITION BY source_key ORDER BY (cardinality(symbols) > 0 OR source_key = 'google_alerts') DESC, COALESCE(published_at, fetched_at) DESC) AS rn
        FROM news_items WHERE analyzed = false AND COALESCE(published_at, fetched_at) > now() - interval '24 hours'
      ) t WHERE rn <= $2  -- per-source cap so 8-K volume can't crowd out the newswires
-     ORDER BY (cardinality(symbols) > 0) DESC, COALESCE(published_at, fetched_at) DESC LIMIT $1`, [MAX_ITEMS, PER_SOURCE_CAP]);
+     ORDER BY (cardinality(symbols) > 0 OR source_key = 'google_alerts') DESC, COALESCE(published_at, fetched_at) DESC LIMIT $1`, [MAX_ITEMS, PER_SOURCE_CAP]);
   const batch = new Map(news.map(n => [n.id, n]));
   if (!news.length) return { batch, candidates: [], macroNote: null, noTradeReason: "No fresh unanalysed news in the last 24h.", sources };
 

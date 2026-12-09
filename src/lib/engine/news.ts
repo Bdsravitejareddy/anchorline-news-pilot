@@ -7,6 +7,7 @@ import { env } from "../config";
 import type { Run } from "../runs";
 import { decodeEntities, stripHtml } from "./util";
 import { extractTickers } from "./tickers";
+import { googleAlertsFromEmail, googleAlertsFromRss } from "./googleAlerts";
 
 export type NewsInput = {
   source_key: string; external_id: string | null; url: string; headline: string; summary: string | null;
@@ -199,6 +200,7 @@ export async function ingestNews(run: Run): Promise<number> {
     ["prnewswire", () => rssSource("prnewswire", PRNEWSWIRE_FEEDS, run)],
     ["businesswire", () => rssSource("businesswire", BUSINESSWIRE_FEEDS, run)],
     ["fed", fed],
+    ["google_alerts", async () => [...await googleAlertsFromEmail(), ...await googleAlertsFromRss(fetchText)]],
   ];
   const results = await Promise.all(sources.map(async ([key, fn]) => {
     try {

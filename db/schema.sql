@@ -112,7 +112,8 @@ INSERT INTO sources (key, name, kind, trust) VALUES
  ('globenewswire','GlobeNewswire press releases','press_release',0.6),
  ('prnewswire','PR Newswire press releases','press_release',0.6),
  ('businesswire','Business Wire press releases','press_release',0.6),
- ('fed','Federal Reserve press releases','macro',0.7)
+ ('fed','Federal Reserve press releases','macro',0.7),
+ ('google_alerts','Google Alerts (curated event queries)','newswire',0.55)
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO families (id, name, contact, share_pct) VALUES
