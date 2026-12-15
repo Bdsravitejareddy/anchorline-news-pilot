@@ -141,3 +141,14 @@ CREATE INDEX IF NOT EXISTS interventions_created ON interventions(created_at DES
 ALTER TABLE decisions ADD COLUMN IF NOT EXISTS source_key TEXT;
 ALTER TABLE decisions ADD COLUMN IF NOT EXISTS learned_trust REAL;
 ALTER TABLE decisions ADD COLUMN IF NOT EXISTS manual_weight REAL;
+-- Pre-open entries are plain market buys; their stop/take-profit (an OCO sell) is placed from the actual fill price.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS protect_order_id TEXT;
+-- Incidents: every error explained in plain language (what happened, root cause, next steps); see src/lib/incidents.ts.
+CREATE TABLE IF NOT EXISTS incidents (
+  id SERIAL PRIMARY KEY,
+  code TEXT NOT NULL, where_ TEXT NOT NULL, severity TEXT NOT NULL,   -- critical | warning
+  title TEXT NOT NULL, what TEXT NOT NULL, root_cause TEXT NOT NULL, next_steps TEXT[] NOT NULL DEFAULT '{}',
+  detail TEXT, run_id INT, count INT NOT NULL DEFAULT 1,
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), last_seen TIMESTAMPTZ NOT NULL DEFAULT now(), notified_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS incidents_last_seen ON incidents(last_seen DESC);

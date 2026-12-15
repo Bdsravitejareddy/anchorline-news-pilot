@@ -1,10 +1,10 @@
 // Reconciliation: make the trades table agree with Alpaca. Idempotent — safe to run any number of times.
 import { q, one } from "../db";
 import { alpaca, type Order } from "../alpaca";
-import { nyDate } from "../config";
+import { getRules, nyDate } from "../config";
 import type { Run } from "../runs";
 import { learn } from "./learn";
-import { addDays, DEAD_ORDER_STATUSES, num, type TradeRow } from "./util";
+import { addDays, DEAD_ORDER_STATUSES, effectiveParams, num, round2, type TradeRow } from "./util";
 
 export type ReconcileResult = { opened: string[]; closed: string[]; cancelled: string[] };
 
@@ -51,14 +51,34 @@ async function closeTrade(run: Run, t: TradeRow, exitPrice: number, exitAt: stri
   return true;
 }
 
-/** Find a filled sell for this trade: our exit order, or a bracket leg (take-profit = limit, stop-loss = stop). */
-function findFilledLeg(entry: Order | null): { o: Order; reason: string } | null {
-  for (const leg of entry?.legs || []) {
+/** Find a filled sell for this trade: a bracket leg, or the OCO protect order (take-profit = limit, stop-loss = stop). */
+function findFilledLeg(entry: Order | null, protect: Order | null = null): { o: Order; reason: string } | null {
+  for (const leg of [...(entry?.legs || []), ...(protect ? [protect] : []), ...(protect?.legs || [])]) {
     if (leg.side === "sell" && leg.status === "filled" && leg.filled_avg_price) {
       return { o: leg, reason: leg.type === "limit" ? "take_profit" : "stop_loss" };
     }
   }
   return null;
+}
+
+/**
+ * A pre-open entry has just filled: set the stop-loss / take-profit from the real fill price and place them as one
+ * OCO sell order. If that order fails, the exit run's software stop/take-profit still uses the stored prices.
+ */
+async function protect(run: Run, t: TradeRow, fill: number, qty: number): Promise<TradeRow> {
+  const p = effectiveParams(await getRules());
+  const stop = round2(fill * (1 - p.stopLossPct / 100)), tp = round2(fill * (1 + p.takeProfitPct / 100));
+  await q("UPDATE trades SET stop_price = $2, take_profit_price = $3 WHERE id = $1", [t.id, stop, tp]);
+  t = { ...t, stop_price: stop, take_profit_price: tp };
+  try {
+    const o = await alpaca.ocoSell({ symbol: t.symbol, qty: Math.floor(qty), stop, takeProfit: tp, clientOrderId: `anc-p-${t.id}-${Date.now()}` });
+    await q("UPDATE trades SET protect_order_id = $2 WHERE id = $1", [t.id, o.id]);
+    run.note(`reconcile: ${t.symbol} protected from fill $${fill}: stop $${stop}, take-profit $${tp}`, { orderId: o.id });
+    return { ...t, protect_order_id: o.id };
+  } catch (e) {
+    run.problem(`stop-loss order for ${t.symbol}`, e);
+    return t;
+  }
 }
 
 export async function reconcile(run: Run): Promise<ReconcileResult> {
@@ -82,6 +102,7 @@ export async function reconcile(run: Run): Promise<ReconcileResult> {
           t = row;
           res.opened.push(t.symbol);
           run.note(`reconcile: ${t.symbol} entry filled ${filledQty} @ ${entry.filled_avg_price}`);
+          if (entry.order_class !== "bracket") t = await protect(run, t, Number(entry.filled_avg_price), filledQty);
         } else if (DEAD_ORDER_STATUSES.has(entry.status)) {
           await q("UPDATE trades SET status = 'cancelled', exit_reason = $2 WHERE id = $1 AND status = 'pending'", [t.id, `entry_${entry.status}`]);
           res.cancelled.push(t.symbol);
@@ -105,7 +126,8 @@ export async function reconcile(run: Run): Promise<ReconcileResult> {
         }
       }
       // 2) Bracket legs.
-      const leg = findFilledLeg(entry);
+      const prot = t.protect_order_id ? await alpaca.order(t.protect_order_id) : null;
+      const leg = findFilledLeg(entry, prot);
       if (leg) {
         if (await closeTrade(run, t, Number(leg.o.filled_avg_price), leg.o.filled_at ?? new Date().toISOString(), leg.reason)) res.closed.push(t.symbol);
         continue;
@@ -120,7 +142,7 @@ export async function reconcile(run: Run): Promise<ReconcileResult> {
         if (px && await closeTrade(run, t, px, s?.filled_at ?? new Date().toISOString(), t.exit_reason || "external")) res.closed.push(t.symbol);
       }
     } catch (e) {
-      run.note(`reconcile: trade ${t.id} ${t.symbol} failed`, String((e as Error)?.message || e));
+      run.problem(`reconcile trade ${t.id} (${t.symbol})`, e);
     }
   }
 
@@ -131,7 +153,7 @@ export async function reconcile(run: Run): Promise<ReconcileResult> {
     await q("INSERT INTO equity_snapshots (equity, cash, positions_value, spy_price) VALUES ($1,$2,$3,$4)",
       [Number(acct.equity), Number(acct.cash), posValue, spy]);
   } catch (e) {
-    run.note("reconcile: equity snapshot failed", String(e));
+    run.problem("equity snapshot", e);
   }
   if (res.opened.length || res.closed.length || res.cancelled.length) run.note("reconcile summary", res);
   return res;

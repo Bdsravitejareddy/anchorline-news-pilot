@@ -47,6 +47,22 @@ export const alpaca = {
         take_profit: { limit_price: p.takeProfit.toFixed(2) }, stop_loss: { stop_price: p.stop.toFixed(2) },
       }),
     }),
+  /** Plain market buy (no attached legs). Used before the open, when the pre-market quote is too stale to set a stop from. */
+  marketBuy: (symbol: string, qty: number, clientOrderId: string) =>
+    call<Order>(TRADE, "/v2/orders", {
+      method: "POST",
+      body: JSON.stringify({ symbol, qty: String(qty), side: "buy", type: "market", time_in_force: "day", client_order_id: clientOrderId }),
+    }),
+  /** One-cancels-other sell protecting an existing position: take-profit limit + stop-loss. */
+  ocoSell: (p: { symbol: string; qty: number; stop: number; takeProfit: number; clientOrderId: string }) =>
+    call<Order>(TRADE, "/v2/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        symbol: p.symbol, qty: String(p.qty), side: "sell", type: "limit", time_in_force: "gtc", order_class: "oco",
+        client_order_id: p.clientOrderId,
+        take_profit: { limit_price: p.takeProfit.toFixed(2) }, stop_loss: { stop_price: p.stop.toFixed(2) },
+      }),
+    }),
   marketSell: (symbol: string, qty: number, clientOrderId: string) =>
     call<Order>(TRADE, "/v2/orders", {
       method: "POST",

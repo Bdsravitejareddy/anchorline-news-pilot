@@ -1,11 +1,20 @@
 import { neon } from "@neondatabase/serverless";
 import { SCHEMA_SQL } from "./schema-sql";
 
-let _sql: ReturnType<typeof neon> | null = null;
-function client() {
+type Client = { query: (text: string, params?: unknown[]) => Promise<unknown> };
+let _sql: Client | null = null;
+function client(): Client {
   if (!_sql) {
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
-    _sql = neon(process.env.DATABASE_URL);
+    if (process.env.DB_DRIVER === "pg") {
+      // Test harness only (scripts/sim): a plain local Postgres instead of Neon's HTTP driver.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Pool } = require("pg") as typeof import("pg");
+      const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+      _sql = { query: async (text, params = []) => (await pool.query(text, params as unknown[])).rows };
+    } else {
+      _sql = neon(process.env.DATABASE_URL) as unknown as Client;
+    }
   }
   return _sql;
 }
@@ -29,9 +38,11 @@ function ensureSchema(): Promise<void> {
     _schemaReady = (async () => {
       const sql = client();
       const [row] = (await sql.query(
-        `SELECT to_regclass('public.interventions') IS NOT NULL
+        `SELECT to_regclass('public.interventions') IS NOT NULL AND to_regclass('public.incidents') IS NOT NULL
             AND EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND table_name = 'decisions' AND column_name = 'manual_weight') AS ok`
+                        WHERE table_schema = 'public' AND table_name = 'decisions' AND column_name = 'manual_weight')
+            AND EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'trades' AND column_name = 'protect_order_id') AS ok`
       )) as { ok: boolean }[];
       if (row?.ok) return;
       for (const stmt of statements(SCHEMA_SQL)) await sql.query(stmt);

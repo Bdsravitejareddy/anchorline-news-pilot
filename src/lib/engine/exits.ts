@@ -9,16 +9,21 @@ export type ExitAction = { symbol: string; qty: number; reason: string; orderId?
 
 const liveLegs = (entry: Order | null) => (entry?.legs || []).filter(l => LIVE_ORDER_STATUSES.has(l.status));
 
-/** Cancel bracket legs (they reserve the shares) and wait briefly until Alpaca confirms. */
-async function cancelLegs(run: Run, entryOrderId: string | null): Promise<void> {
-  if (!entryOrderId) return;
-  let entry = await alpaca.order(entryOrderId);
-  for (const leg of liveLegs(entry)) await alpaca.cancelOrder(leg.id).catch(e => run.note(`exits: cancel leg ${leg.id} failed`, String(e)));
-  for (let i = 0; i < 8 && liveLegs(entry).length; i++) {
-    await sleep(1000);
-    entry = await alpaca.order(entryOrderId);
+/** Live protective sells: bracket legs of the entry, or the OCO protect order and its stop leg. */
+const liveProtect = (o: Order | null) => o ? [...(o.side === "sell" && LIVE_ORDER_STATUSES.has(o.status) ? [o] : []), ...liveLegs(o)] : [];
+
+/** Cancel bracket legs / the OCO protect order (they reserve the shares) and wait briefly until Alpaca confirms. */
+async function cancelLegs(run: Run, entryOrderId: string | null, protectOrderId: string | null = null): Promise<void> {
+  for (const id of [entryOrderId, protectOrderId]) {
+    if (!id) continue;
+    let o = await alpaca.order(id);
+    for (const leg of liveProtect(o)) await alpaca.cancelOrder(leg.id).catch(e => run.note(`exits: cancel leg ${leg.id} failed`, String(e)));
+    for (let i = 0; i < 8 && liveProtect(o).length; i++) {
+      await sleep(1000);
+      o = await alpaca.order(id);
+    }
+    if (liveProtect(o).length) throw new Error(`stop/take-profit orders still live after cancel: ${liveProtect(o).map(l => `${l.id}:${l.status}`).join(",")}`);
   }
-  if (liveLegs(entry).length) throw new Error(`bracket legs still live after cancel: ${liveLegs(entry).map(l => `${l.id}:${l.status}`).join(",")}`);
 }
 
 /**
@@ -26,7 +31,7 @@ async function cancelLegs(run: Run, entryOrderId: string | null): Promise<void> 
  * Caller must already have checked market open / live trading. Returns null if the position turned out to be flat.
  */
 async function sellOpenTrade(run: Run, t: TradeRow, reason: string): Promise<ExitAction | null> {
-  await cancelLegs(run, t.entry_order_id);
+  await cancelLegs(run, t.entry_order_id, t.protect_order_id ?? null);
   // Re-read the position after cancelling: a leg may have filled in the meantime. Never sell more than we hold (no shorts).
   const fresh = (await alpaca.positions()).find(x => x.symbol === t.symbol);
   const qty = Math.floor(Number(fresh?.qty ?? 0));
@@ -117,7 +122,8 @@ export async function runExits(run: Run, opts: { final: boolean }): Promise<Exit
 
       const px = Number(position.current_price);
       const mv = Number(position.market_value);
-      const noLegs = liveLegs(entry).length === 0;
+      const prot = t.protect_order_id ? await alpaca.order(t.protect_order_id).catch(() => null) : null;
+      const noLegs = liveLegs(entry).length === 0 && liveProtect(prot).length === 0;
       let reason: string | null = null;
       if (opts.final) reason = "pilot_end";
       else if (p.blockedSymbols.includes(t.symbol)) reason = "rule_change";
@@ -141,7 +147,7 @@ export async function runExits(run: Run, opts: { final: boolean }): Promise<Exit
     } catch (e) {
       const msg = String((e as Error)?.message || e).slice(0, 300);
       actions.push({ symbol: t.symbol, qty: Number(t.qty), reason: "error", error: msg });
-      run.note(`exits: ${t.symbol} failed`, msg);
+      run.problem(`exit order for ${t.symbol}`, msg);
     }
   }
   return actions;

@@ -26,7 +26,7 @@ export function writeReason(a: Accepted, deadline: string, stop: number, tp: num
  * May we submit buys now? Yes if the market is open (and not about to close), or if it's closed but opens later today
  * (pre-open orders queue for the open). Otherwise orders would sit over a night/weekend — skip.
  */
-export async function buyWindow(): Promise<{ ok: boolean; why?: string; entryDate: string }> {
+export async function buyWindow(): Promise<{ ok: boolean; why?: string; entryDate: string; preOpen?: boolean }> {
   const clock = await alpaca.clock();
   const today = nyDate();
   if (clock.is_open) {
@@ -34,7 +34,7 @@ export async function buyWindow(): Promise<{ ok: boolean; why?: string; entryDat
     if (mins < MIN_MINUTES_BEFORE_CLOSE) return { ok: false, why: `market closes in ${mins.toFixed(0)} min`, entryDate: today };
     return { ok: true, entryDate: today };
   }
-  if (nyDate(new Date(clock.next_open)) === today) return { ok: true, entryDate: today };
+  if (nyDate(new Date(clock.next_open)) === today) return { ok: true, entryDate: today, preOpen: true };
   return { ok: false, why: `market closed; next open ${clock.next_open}`, entryDate: today };
 }
 
@@ -70,9 +70,13 @@ export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]):
     if (dup) { res.skipped.push({ symbol: a.symbol, why: "already held (race)" }); continue; }
 
     try {
-      const order = await alpaca.bracketBuy({
-        symbol: a.symbol, qty: a.qty, stop, takeProfit: tp, clientOrderId: `anc-${run.id}-${a.symbol}-${Date.now()}`,
-      });
+      // Before the open the quote can be hours old (or yesterday's close). A stop set from it can sit above the
+      // opening price, e.g. on a gap-down, and would sell at the open. So pre-open entries are plain market buys,
+      // and reconcile places the stop/take-profit from the actual fill price.
+      const clientOrderId = `anc-${run.id}-${a.symbol}-${Date.now()}`;
+      const order = win.preOpen
+        ? await alpaca.marketBuy(a.symbol, a.qty, clientOrderId)
+        : await alpaca.bracketBuy({ symbol: a.symbol, qty: a.qty, stop, takeProfit: tp, clientOrderId });
       await q(
         `INSERT INTO trades (symbol, status, qty, entry_order_id, deadline_date, stop_price, take_profit_price, catalyst, reason,
            news_ids, source_key, conviction, source_trust, run_id)
@@ -81,12 +85,12 @@ export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]):
       );
       await recordDecision({ ...base, action: "buy", skipReason: null });
       res.bought.push({ symbol: a.symbol, qty: a.qty, reason });
-      run.note(`execute: bracket buy ${a.qty} ${a.symbol}`, { orderId: order.id, stop, tp, deadline });
+      run.note(`execute: ${win.preOpen ? "pre-open market buy (stop/take-profit set after the fill)" : "bracket buy"} ${a.qty} ${a.symbol}`, { orderId: order.id, stop, tp, deadline });
     } catch (e) {
       const msg = String((e as Error)?.message || e).slice(0, 300);
       await recordDecision({ ...base, action: "skip", skipReason: `order_error: ${msg}` });
       res.skipped.push({ symbol: a.symbol, why: `order error: ${msg}` });
-      run.note(`execute: order for ${a.symbol} failed`, msg);
+      run.problem(`buy order for ${a.symbol}`, msg);
     }
   }
   return res;

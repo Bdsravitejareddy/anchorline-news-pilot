@@ -44,6 +44,6 @@ Return ${trade.return_pct?.toFixed(2)}% vs SPY ${trade.spy_return_pct?.toFixed(2
     });
     if (r?.lesson) await q("UPDATE trades SET lesson = $2 WHERE id = $1", [trade.id, String(r.lesson).slice(0, 600)]);
   } catch (e) {
-    run.note(`learn: lesson generation failed for trade ${trade.id}`, String(e));
+    run.problem(`post-trade lesson for trade ${trade.id}`, e);
   }
 }

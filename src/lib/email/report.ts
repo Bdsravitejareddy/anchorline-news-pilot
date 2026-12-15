@@ -2,6 +2,7 @@ import { q, one } from "../db";
 import { env, getRules, tradingLive, nyDate } from "../config";
 import type { Run } from "../runs";
 import { sendMail } from "./send";
+import { recentIncidents } from "../incidents";
 import { esc, istDate, num, pct, safeUrl, shortDay, signedUsd, toDate, usd, ymd, fmtTime } from "./util";
 
 const START_CAPITAL = 100_000;
@@ -250,6 +251,20 @@ export async function sendDailyReport(run: Run): Promise<void> {
     });
     html.push(section("Rule changes applied", list(items.map(i => `<b>${esc(i.head)}</b>${i.details.length ? `<br>${i.details.map(esc).join("<br>")}` : ""}`))));
     text.push("RULE CHANGES APPLIED", ...items.flatMap(i => [`- ${i.head}`, ...i.details.map(x => `    ${x}`)]), "");
+  }
+
+  // ---- System health (errors in the last 24h, explained)
+  const incidents = await recentIncidents(24, 10).catch(() => []);
+  if (incidents.length) {
+    const items = incidents.map(i => ({
+      head: `${i.severity === "critical" ? "Needs attention" : "Warning"}: ${i.title}${i.count > 1 ? ` (${i.count}×)` : ""}`,
+      body: [`What happened: ${i.what}`, `Why: ${i.root_cause}`, `What to do: ${i.next_steps.join(" ")}`],
+    }));
+    html.push(section("System health", list(items.map(i => `<b>${esc(i.head)}</b><br>${i.body.map(esc).join("<br>")}`))));
+    text.push("SYSTEM HEALTH", ...items.flatMap(i => [`- ${i.head}`, ...i.body.map(x => `    ${x}`)]), "");
+  } else {
+    html.push(section("System health", para("No errors in the last 24 hours.")));
+    text.push("SYSTEM HEALTH", "- No errors in the last 24 hours.", "");
   }
 
   // ---- Source trust

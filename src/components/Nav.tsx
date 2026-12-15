@@ -10,9 +10,10 @@ const GROUPS = [
     { href: "/sources", label: "Sources", ico: "◉" },
     { href: "/activity", label: "Activity", ico: "≡" },
     { href: "/costs", label: "Costs", ico: "$" },
+    { href: "/health", label: "System health", ico: "✚" },
   ] },
   { label: "Stakeholder views", links: [
-    { href: "/family/1", label: "Family view", ico: "⌂" },
+    { href: "/family", label: "Families (all 14)", ico: "⌂" },
     { href: "/anand", label: "Owner summary", ico: "★" },
   ] },
 ];
@@ -20,7 +21,7 @@ const GROUPS = [
 export default function Nav() {
   const path = usePathname() || "/";
   const isActive = (href: string) =>
-    href === "/" ? path === "/" : href === "/family/1" ? path.startsWith("/family") : path.startsWith(href);
+    href === "/" ? path === "/" : href === "/family" ? path.startsWith("/family") : path.startsWith(href);
   return (
     <>
       {GROUPS.map(g => (

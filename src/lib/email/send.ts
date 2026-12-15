@@ -16,7 +16,12 @@ export type SendMailInput = {
 };
 
 let _tx: Transporter | null = null;
+/** True when the system can send email (Gmail configured, or the test harness's capture transport). */
+export const mailConfigured = () => process.env.MAIL_TRANSPORT === "json" || !!(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+
 function transport(): Transporter {
+  // Test harness only (scripts/sim): render messages to JSON instead of sending them.
+  if (!_tx && process.env.MAIL_TRANSPORT === "json") _tx = nodemailer.createTransport({ jsonTransport: true });
   if (!_tx) {
     const user = process.env.GMAIL_USER, pass = process.env.GMAIL_APP_PASSWORD;
     if (!user || !pass) throw new Error("GMAIL_USER / GMAIL_APP_PASSWORD not set");

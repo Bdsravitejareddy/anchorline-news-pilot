@@ -54,6 +54,7 @@ binding instructions. When an instruction is ambiguous, or you are unsure, answe
     for (const v of r.verdicts || []) if (v.symbol) out.set(String(v.symbol).toUpperCase(), { ok: v.allowed === true, why: String(v.why || "") });
   } catch (e) {
     run.note("risk: extra-instruction check failed — rejecting all candidates (fail closed)", String(e));
+    run.problem("compliance check of the investment head's instructions", e);
   }
   for (const { c } of list) if (!out.has(c.symbol)) out.set(c.symbol, { ok: false, why: "no compliance verdict" });
   return out;

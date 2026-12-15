@@ -94,7 +94,7 @@ async function rssSource(sourceKey: string, urls: string[], run: Run): Promise<N
         });
       }
     } catch (e) {
-      run.note(`news: ${sourceKey} feed failed`, { url, error: String((e as Error)?.message || e) });
+      run.problem(`news feed ${sourceKey}`, e);
     }
   }
   return out;
@@ -234,7 +234,7 @@ export async function ingestNews(run: Run): Promise<number> {
       const n = await upsertNews(items);
       return { key, fetched: items.length, inserted: n };
     } catch (e) {
-      run.note(`news: source ${key} failed`, { error: String((e as Error)?.message || e) });
+      run.problem(`news source ${key}`, e);
       return { key, fetched: 0, inserted: 0, failed: true };
     }
   }));

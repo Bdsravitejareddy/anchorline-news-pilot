@@ -1,4 +1,5 @@
 import { q, one } from "./db";
+import { recordIncident } from "./incidents";
 
 export class Run {
   log: { t: string; msg: string; data?: unknown }[] = [];
@@ -11,11 +12,18 @@ export class Run {
     this.log.push({ t: new Date().toISOString(), msg, data });
     console.log(`[run ${this.id} ${this.kind}] ${msg}`, data ?? "");
   }
+  private pending: Promise<void>[] = [];
+  /** Log an error AND record it as an incident (plain-language explanation, alert email if it needs attention). */
+  problem(where: string, err: unknown) {
+    this.note(`${where} failed`, String((err as Error)?.message || err));
+    this.pending.push(recordIncident(where, err, this.id || null));
+  }
   /** Persist the log so far (e.g. so the report step can read this run's notes). */
   async flush() {
     await q("UPDATE runs SET log = $2 WHERE id = $1", [this.id, JSON.stringify(this.log)]);
   }
   async finish(error?: unknown) {
+    await Promise.all(this.pending);
     await q("UPDATE runs SET finished_at = now(), status = $2, log = $3, error = $4 WHERE id = $1",
       [this.id, error ? "error" : "ok", JSON.stringify(this.log), error ? String((error as Error)?.stack || error) : null]);
   }

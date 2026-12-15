@@ -26,7 +26,7 @@ export type TradingCycleResult = {
 };
 
 export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
-  await reconcile(run).catch(e => run.note("reconcile failed", String(e)));
+  await reconcile(run).catch(e => run.problem("reconcile (sync with Alpaca)", e));
   const ingested = await ingestNews(run);
   const rules = await getRules();
   const p = effectiveParams(rules);
@@ -63,7 +63,7 @@ export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
 }
 
 export async function exitCycle(run: Run, final = isLastPilotDay()): Promise<{ exits: ExitAction[]; closed: string[] }> {
-  await reconcile(run).catch(e => run.note("reconcile failed", String(e)));
+  await reconcile(run).catch(e => run.problem("reconcile (sync with Alpaca)", e));
   const exits = await runExits(run, { final });
   if (exits.some(e => e.orderId)) await sleep(3000); // give market orders a moment to fill before re-syncing
   const r = await reconcile(run);

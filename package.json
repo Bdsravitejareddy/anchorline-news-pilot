@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "sim": "scripts/sim/run.sh",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs"
   },
   "dependencies": {
@@ -27,8 +28,10 @@
     "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "pg": "^8.23.1",
     "typescript": "^5.9.3"
   }
 }

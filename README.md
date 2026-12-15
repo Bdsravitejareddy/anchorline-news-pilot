@@ -20,7 +20,8 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 | `/sources` | Learned trust, manual weight, record and trust history per news source |
 | `/activity` | Runs, emails in/out, rule changes and interventions |
 | `/costs` | AI cost per day / per trade (infrastructure is free tier) |
-| `/family/1`, `/anand` | Client-family view (one of 14) and owner summary |
+| `/family`, `/family/[1-14]`, `/anand` | All 14 client families (share, value, gain), each family's own view, and owner summary |
+| `/health` | Every error in plain language: what happened, root cause, what to do; config checks; last run of each kind. Critical problems are also emailed (`ALERT_TO`, else first `REPORT_TO`) and listed in the daily report |
 
 ## Schedule (Vercel Cron, UTC, Mon–Fri; December = EST)
 | Job | UTC | New York | India | Steps |
@@ -30,7 +31,17 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 | `/api/cron/afternoon` | 17:00 | 12:00 pm | 10:30 pm | inbox → trade |
 | `/api/cron/exit`    | 19:30 | 2:30 pm | 1:00 am | inbox → exits (close-all on last pilot day) |
 
-Vercel Hobby crons may fire anywhere within the scheduled hour. For tighter timing or more frequent inbox checks, also point an external scheduler (e.g. cron-job.org) at `https://<app>/api/cron/inbox?key=<CRON_SECRET>` every 15 minutes.
+Vercel Hobby crons may fire anywhere within the scheduled hour. For tighter timing, also point an external scheduler (e.g. cron-job.org) at `https://<app>/api/cron/inbox?key=<CRON_SECRET>` every 10 minutes: it reads the inbox **and syncs with Alpaca**, so a buy queued before the open gets its stop-loss / take-profit (set from the actual fill price) within minutes of the open.
+
+## Mock-data test (whole pilot week, no live systems)
+`scripts/sim/` replays a simulated Mon–Fri against a fake Alpaca broker, fake news feeds, a scripted AI and injected failures
+(AI quota, malformed AI output, broker 500, blocked feed), plus spoofed / unauthorised / vague / question emails. The real cron
+handlers, engine, risk checks, inbox and report code run unchanged on a throwaway local Postgres; nothing reaches Alpaca, Neon, Gemini or Gmail.
+
+```bash
+SIM_DATABASE_URL=postgres://postgres@localhost:5432/anchorline_sim npm run sim
+```
+It prints PASS/FAIL per check and writes a markdown report (latest: `scripts/sim/LAST_RUN.md`).
 
 ## Deploy
 1. **Neon**: create a database, open the SQL editor and run `db/schema.sql` (or `npm run db:migrate` with `DATABASE_URL` in `.env.local`).

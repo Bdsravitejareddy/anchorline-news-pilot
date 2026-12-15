@@ -60,7 +60,7 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
     auth: { user, pass: pass.replace(/\s+/g, "") },
     logger: false,
   });
-  client.on("error", (e: unknown) => run.note("inbox: IMAP error event", String((e as Error)?.message || e)));
+  client.on("error", (e: unknown) => run.problem("inbox (Gmail IMAP connection)", e));
 
   await client.connect();
   try {
@@ -94,15 +94,13 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
         let markSeen = false;
         try {
           if (!msg.source) { markSeen = true; continue; }
-          const parsed = await simpleParser(msg.source);
-          const inbound = toInbound(msg.uid, parsed, msg.source);
-          const outcome = await handleMessage(run, inbound);
+          const outcome = await processRawEmail(run, msg.uid, msg.source);
           markSeen = outcome.markSeen;
           if (outcome.handled) processed++;
           if (outcome.ruleChange) ruleChanges.push(outcome.ruleChange);
         } catch (e) {
           // Failure before the message was logged (e.g. DB unreachable): leave it unseen so the next run retries.
-          run.note(`inbox: uid ${msg.uid} failed`, String((e as Error)?.stack || e));
+          run.problem("inbox: processing an email", e);
         }
         if (markSeen) {
           await client.messageFlagsAdd(String(msg.uid), ["\\Seen"], { uid: true })
@@ -117,6 +115,12 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
   }
   run.note(`inbox: processed ${processed}, rule changes ${ruleChanges.length}`, ruleChanges);
   return { processed, ruleChanges };
+}
+
+/** Parse one raw RFC 822 message and handle it (also used by the test harness with mock emails). */
+export async function processRawEmail(run: Run, uid: number, source: Buffer): Promise<Outcome> {
+  const parsed = await simpleParser(source);
+  return handleMessage(run, toInbound(uid, parsed, source));
 }
 
 // ---------------------------------------------------------------- parsing
@@ -233,6 +237,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
       cls = await classify(run, m, rules, held);
     } catch (e) {
       const err = String((e as Error)?.message || e);
+      run.problem("inbox: understanding an email from the investment head", e);
       await reply(m, null,
         [`I received your email but could not interpret it automatically (${err.slice(0, 200)}).`,
           "No rules were changed. Please resend it, ideally stating each change on its own line."]);
@@ -270,7 +275,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
     return { handled: true, markSeen: true };
   } catch (e) {
     const err = String((e as Error)?.message || e);
-    run.note(`inbox: error handling ${m.messageId}`, err);
+    run.problem(`inbox: handling email "${m.subject.slice(0, 60)}" from ${m.from}`, e);
     await finish("other", `error: ${err}`).catch(() => {});
     return { handled: true, markSeen: true };
   }
@@ -428,7 +433,7 @@ async function applyRuleChange(run: Run, m: Inbound, emailId: number, rules: Rul
 
   let replyNote = "confirmation sent";
   try { await reply(m, null, lines, sections); }
-  catch (e) { replyNote = `confirmation email FAILED: ${String((e as Error)?.message || e)}`; }
+  catch (e) { replyNote = `confirmation email FAILED: ${String((e as Error)?.message || e)}`; run.problem("inbox: confirming a rule change to the investment head", e); }
   const action = changed
     ? `rules updated (${[...applied, ...added.map(a => `+instr: ${a}`), ...removed.map(r => `-instr: ${r}`)].join("; ")})${notes.length ? `; notes: ${notes.join(" ")}` : ""}; ${replyNote}`
     : `no change applied (${notes.join(" ") || "nothing actionable"}); ${replyNote.replace("confirmation", "explanation")}`;
