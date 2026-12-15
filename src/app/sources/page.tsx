@@ -19,7 +19,7 @@ export default async function SourcesPage() {
   const ins: { tone: "pos" | "neg" | "warn" | "info" | ""; text: ReactNode }[] = [];
   if (sources.length) {
     const top = [...sources].sort((a, b) => b.effectiveTrust - a.effectiveTrust)[0];
-    ins.push({ tone: "", text: <>Most trusted right now: <b>{top.name}</b> at <b>{top.effectiveTrust.toFixed(2)}</b> — news from it needs less AI conviction to trigger a buy.</> });
+    ins.push({ tone: "", text: <>Most trusted right now: <b>{top.name}</b> at <b>{top.effectiveTrust.toFixed(2)}</b> — {top.effectiveTrust > 1.0001 ? "it has been right more often than not, so its trades get bigger positions" : "every source starts at 1.0, so all trades are at the starting stake"}.</> });
     const traded = sources.filter(s => s.trades > 0);
     if (traded.length) {
       const best = [...traded].sort((a, b) => b.cumAlpha - a.cumAlpha)[0];
