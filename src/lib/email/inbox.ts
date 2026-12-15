@@ -272,7 +272,7 @@ async function heldSymbols(): Promise<string[]> {
 
 // ---------------------------------------------------------------- classification
 
-async function classify(run: Run, m: Inbound, rules: Rules, held: string[]): Promise<ClassifyResult> {
+export async function classify(run: Run, m: Pick<Inbound, "subject" | "body">, rules: Rules, held: string[]): Promise<ClassifyResult> {
   const system = `You process emails for "Anchorline Capital", an autonomous news-driven paper-trading pilot.
 The sender has been VERIFIED as the investment head (Karthik), who is entitled to change the pilot's conditions.
 Classify the email and, for rule changes, translate it into a precise structured patch. Be faithful: change only what he asked for.

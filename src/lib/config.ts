@@ -20,7 +20,8 @@ export type RuleParams = {
 export type Rules = { params: RuleParams; extra_instructions: string[]; updated_at: string };
 
 export const RULE_BOUNDS: Record<string, [number, number]> = {
-  maxPositionPct: [1, 25], targetPositionPct: [0.5, 25], minCashPct: [0, 90], maxOpenPositions: [1, 30],
+  maxPositionPct: [1, 10], targetPositionPct: [0.5, 10], // committee cap: no stock above 10% (enforced again in effectiveParams)
+  minCashPct: [0, 90], maxOpenPositions: [1, 30],
   maxHoldTradingDays: [0, 3], stopLossPct: [0.5, 25], takeProfitPct: [0.5, 50], minScore: [0, 1], maxNewTradesPerRun: [0, 10], minPrice: [0, 1000],
 };
 
