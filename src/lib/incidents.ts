@@ -154,7 +154,16 @@ const REPEAT_WINDOW_H = 12;
  * Record an incident (deduplicated per code+where within 12h) and email the operator when it is new and critical,
  * or a warning that has now happened 3 times. Never throws.
  */
-export async function recordIncident(where: string, err: unknown, runId: number | null = null): Promise<void> {
+// Incidents are written one at a time: several feeds can fail at the same moment, and a read-then-insert
+// without this queue would store the same problem as several rows, so the repeat count and alert never trigger.
+let queue: Promise<void> = Promise.resolve();
+export function recordIncident(where: string, err: unknown, runId: number | null = null): Promise<void> {
+  const next = queue.then(() => writeIncident(where, err, runId));
+  queue = next.catch(() => {});
+  return next;
+}
+
+async function writeIncident(where: string, err: unknown, runId: number | null): Promise<void> {
   try {
     const e = explainError(err, where);
     const existing = await one<{ id: number; count: number; notified_at: string | null }>(

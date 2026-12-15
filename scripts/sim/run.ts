@@ -204,8 +204,10 @@ async function main() {
   const worstPct = Math.max(...all.map(t => (t.qty * Number(t.entry_price || 0)) / 1000));
   check("No position above 10% of the $100k book", worstPct <= 10.05, `largest ≈ ${worstPct.toFixed(2)}%`);
   check("Cash never went negative", broker.cash >= 0, `final cash $${broker.cash.toFixed(2)}`);
-  const feedInc = await one<{ count: number; notified_at: string | null; title: string }>("SELECT * FROM incidents WHERE code='news_feed'");
-  check("Blocked news feed (PR Newswire 403) is logged once and counted, not spammed", !!feedInc && feedInc.count >= 3, feedInc ? `${feedInc.title} ×${feedInc.count}, alerted=${!!feedInc.notified_at}` : "none");
+  const feedRows = await q<{ count: number; alerted: boolean; title: string }>("SELECT count, notified_at IS NOT NULL AS alerted, title FROM incidents WHERE code='news_feed'");
+  const feedCount = feedRows.reduce((n, r) => n + Number(r.count), 0);
+  check("Blocked news feed (PR Newswire 403) is logged once and counted, not spammed", feedRows.length === 1 && feedCount >= 3 && feedRows[0].alerted,
+    feedRows.length ? `${feedRows[0].title} ×${feedCount} in ${feedRows.length} row(s), alerted=${feedRows[0].alerted}` : "none");
   const alerts = await q<{ subject: string }>("SELECT subject FROM emails WHERE direction='out' AND subject LIKE '[Anchorline alert]%'");
   check("Operator alert emails were sent for critical problems", alerts.length > 0, alerts.map(a => a.subject).join(" | ") || "none");
   const reports = await q<{ id: number; note: string }>("SELECT id, log::text note FROM runs WHERE kind='morning' ORDER BY id");

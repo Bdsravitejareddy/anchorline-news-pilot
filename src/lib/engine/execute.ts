@@ -6,6 +6,7 @@ import type { Run } from "../runs";
 import type { Accepted } from "./risk";
 import { recordDecision } from "./risk";
 import { computeDeadline, effectiveParams, round2 } from "./util";
+import { notifyTrade } from "../email/trades";
 
 export type ExecResult = { bought: { symbol: string; qty: number; reason: string }[]; skipped: { symbol: string; why: string }[] };
 
@@ -84,6 +85,7 @@ export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]):
         [a.symbol, a.qty, order.id, deadline, stop, tp, a.catalyst, reason, a.news_ids, a.sourceKey, a.conviction, a.sourceTrust, run.id],
       );
       await recordDecision({ ...base, action: "buy", skipReason: null });
+      await notifyTrade(run, { kind: "queued", symbol: a.symbol, qty: a.qty, price: a.price, stop, takeProfit: tp, deadline, reason });
       res.bought.push({ symbol: a.symbol, qty: a.qty, reason });
       run.note(`execute: ${win.preOpen ? "pre-open market buy (stop/take-profit set after the fill)" : "bracket buy"} ${a.qty} ${a.symbol}`, { orderId: order.id, stop, tp, deadline });
     } catch (e) {
