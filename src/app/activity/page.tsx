@@ -13,7 +13,7 @@ const TABS = [
 type Tab = (typeof TABS)[number]["key"];
 
 const KIND_LABEL: Record<string, string> = {
-  morning: "Morning trading run", midday: "Midday trading run", exit: "Exit check", inbox: "Inbox check", report: "Daily report",
+  morning: "Morning trading run", midday: "Midday trading run", afternoon: "Afternoon trading run", exit: "Exit check", inbox: "Inbox check", report: "Daily report",
 };
 const CLASS_TONE: Record<string, "pos" | "neg" | "warn" | "info" | "accent" | "muted" | ""> = {
   rule_change: "accent", question: "info", unauthorized: "neg", report: "pos", ack: "muted", other: "",

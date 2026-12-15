@@ -71,6 +71,7 @@ export type ScheduledRun = { kind: string; label: string; what: string; at: stri
 const SCHEDULE = [
   { kind: "morning", label: "Morning run", what: "Reads overnight news, may buy", h: 13, m: 0 },
   { kind: "midday", label: "Midday run", what: "Fresh news check, may buy", h: 15, m: 0 },
+  { kind: "afternoon", label: "Afternoon run", what: "Inbox, then fresh news check, may buy", h: 17, m: 0 },
   { kind: "exit", label: "Exit run", what: "Sells positions that are due", h: 19, m: 30 },
 ];
 /** Next scheduled cron runs (Mon–Fri UTC, from vercel.json). */
@@ -119,10 +120,10 @@ type LogEntry = { msg?: string; data?: { noTradeReason?: string | null } | unkno
 
 export async function getLatestCycleDay(): Promise<CycleDay | null> {
   const runs = await q(
-    `WITH d AS (SELECT max((started_at AT TIME ZONE 'America/New_York')::date) AS day FROM runs WHERE kind IN ('morning','midday'))
+    `WITH d AS (SELECT max((started_at AT TIME ZONE 'America/New_York')::date) AS day FROM runs WHERE kind IN ('morning','midday','afternoon'))
      SELECT r.id, r.kind, r.started_at, r.status, r.dry_run, r.log, to_char(d.day, 'YYYY-MM-DD') AS day
        FROM runs r, d
-      WHERE r.kind IN ('morning','midday') AND (r.started_at AT TIME ZONE 'America/New_York')::date = d.day
+      WHERE r.kind IN ('morning','midday','afternoon') AND (r.started_at AT TIME ZONE 'America/New_York')::date = d.day
       ORDER BY r.started_at ASC`);
   if (!runs.length) return null;
   let newsReviewed = 0, candidates = 0, quietReason: string | null = null;

@@ -23,6 +23,8 @@ export type Order = {
 export type Clock = { is_open: boolean; next_open: string; next_close: string; timestamp: string };
 export type CalendarDay = { date: string; open: string; close: string };
 export type Asset = { symbol: string; tradable: boolean; shortable: boolean; status: string; exchange: string; name: string };
+export type Bar = { t: string; o: number; h: number; l: number; c: number; v: number };
+export type Snapshot = { latestTrade?: { p: number; t: string } | null; dailyBar?: Bar | null; prevDailyBar?: Bar | null; minuteBar?: Bar | null };
 export type NewsArticle = { id: number; headline: string; summary: string; url: string; symbols: string[]; source: string; created_at: string; updated_at: string };
 
 export const alpaca = {
@@ -59,6 +61,16 @@ export const alpaca = {
     if (!symbols.length) return {} as Record<string, number>;
     const r = await call<{ trades: Record<string, { p: number }> }>(DATA, `/v2/stocks/trades/latest?feed=iex&symbols=${symbols.map(encodeURIComponent).join(",")}`);
     return Object.fromEntries(Object.entries(r.trades).map(([k, v]) => [k, v.p]));
+  },
+  /** Snapshots (latest trade, today's and previous daily bar) for many symbols; unknown symbols are simply absent. */
+  snapshots: async (symbols: string[]) => {
+    const out: Record<string, Snapshot> = {};
+    for (let i = 0; i < symbols.length; i += 100) {
+      const chunk = symbols.slice(i, i + 100);
+      const r = await call<Record<string, Snapshot | null>>(DATA, `/v2/stocks/snapshots?feed=iex&symbols=${chunk.map(encodeURIComponent).join(",")}`);
+      for (const [k, v] of Object.entries(r || {})) if (v) out[k] = v;
+    }
+    return out;
   },
   dailyBars: (symbol: string, start: string, end?: string) =>
     call<{ bars: { t: string; o: number; c: number; h: number; l: number; v: number }[] | null }>(

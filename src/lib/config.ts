@@ -37,7 +37,13 @@ export async function saveRules(params: RuleParams, extra: string[]) {
 export const env = {
   reportTo: () => process.env.REPORT_TO || "squad_1@pg27.mesaschool.co",
   authorizedSenders: () => (process.env.AUTHORIZED_SENDERS || "squad_1@pg27.mesaschool.co").split(",").map(s => s.trim().toLowerCase()).filter(Boolean),
-  appUrl: () => process.env.APP_URL || "",
+  // APP_URL may still hold the .env.example placeholder ("https://<your-app>.vercel.app"): fall back to Vercel's production domain.
+  appUrl: () => {
+    const v = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+    if (v && !/[<>]|your-app/i.test(v)) return v;
+    const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
+    return prod ? `https://${prod}` : "";
+  },
   pilotStart: () => process.env.PILOT_START || "2026-12-14",
   pilotEnd: () => process.env.PILOT_END || "2026-12-18",
   forceTrading: () => process.env.FORCE_TRADING === "true",

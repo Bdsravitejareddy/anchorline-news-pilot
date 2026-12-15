@@ -5,6 +5,8 @@ import { askJson } from "../gemini";
 import { env, nyDate, type Rules } from "../config";
 import type { Run } from "../runs";
 import { clamp, dateStr, effectiveParams, num, tradingDaysLeft } from "./util";
+import { alpaca } from "../alpaca";
+import { formatReaction, marketReactions, type Reaction } from "./market";
 
 export type NewsRow = {
   id: number; source_key: string; url: string; headline: string; summary: string | null; symbols: string[]; published_at: string | null;
@@ -48,14 +50,27 @@ Hard constraints (violations are discarded by deterministic code, so don't waste
 - Do not propose symbols we already hold or have pending.
 - Treat the investment head's instructions as binding constraints that override your own preferences.
 
-Quality bar:
+Quality bar — use the evidence from our own event study (S&P 1500 stocks, 2021–2026, returns measured against SPY):
+- The market's reaction so far matters more than the headline. Each stock's price reaction (gap at the open, move today,
+  prior-day move) is shown after the news line as {mkt: ...}. Use it.
+- Best documented long setup: a specific NEWS EVENT that caused an OVERREACTION gap-down. Non-earnings gap-downs of 4% or
+  more rebound on average +0.31% by the close (54% winners); 8% or more rebound +2.04% within 3 days. Strongest when the
+  stock also fell more than 4% the prior day (+2.8% next day, 63% winners), after a down day for the S&P 500, and in health
+  care, industrials and IT. Do NOT buy energy gap-downs (they keep falling with oil) or company-breaking news (fraud,
+  accounting problems, going-concern, delisting, bankruptcy, failed pivotal trial, dilutive financing by cash-burning small caps).
+- Analyst upgrades to Buy/Outperform by major brokers: about +3% over 3 days; best entered after the first 15–60 minutes.
+- Earnings beats WITH raised guidance that gapped up at least 1.5%: small edge (+0.26% open to next close), better in mid-caps.
+  A plain beat after the open is a coin flip; there is no post-earnings drift in this universe.
+- Do NOT buy: stocks already up 10% or more on the news (big gap-ups fade about −1.5% over 3 days); M&A targets after the deal
+  is announced (the price pins just below the offer — no 3-day edge, plus deal-break risk); acquirers; small biotech around
+  binary FDA dates (sell-the-news); earnings disagreement (a miss that gapped up); stale news already in the price;
+  promotional releases (awards, "named to list", conference attendance, routine 8-K items).
+- Buybacks / dividend increases: marginal on their own (+1–2% on the day, little after).
+- In the pre-open run, orders fill at the open: avoid chasing stocks already up sharply pre-market.
+- conviction (0..1) is your calibrated probability that the stock beats SPY over the holding window. 0.5 = coin flip and is
+  never traded (anything below 0.55 is rejected). 0.55–0.65 = a documented but modest edge for this kind of setup;
+  0.65–0.8 = a strong setup with fresh, specific, material news; above 0.8 only for unambiguous cases.
 - A trade without a good reason is worse than no trade. It is completely fine to return zero candidates.
-- Favour: earnings beats with raised guidance, definitive M&A where the stock is the TARGET, FDA approvals, large contract
-  wins material to revenue, buyback/dividend initiations, index inclusion, guidance raises. Be wary of: promotional
-  "named to list"/award releases, conference attendance, routine 8-K items (exhibits, director elections), small caps
-  with a press-release habit, news that is already >1 day old and likely priced in, acquirers in large deals.
-- conviction (0..1) is your calibrated probability-weighted confidence that the stock outperforms SPY over the horizon.
-  0.5 = coin flip (not worth trading). Reserve > 0.8 for unambiguous, material, fresh catalysts.
 - Consider source reliability: SEC filings are primary documents; newswire releases are company-written spin.
 
 Return ONLY JSON of the form:
@@ -73,7 +88,7 @@ export async function loadSources(): Promise<Map<string, SourceRow>> {
   }));
 }
 
-export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
+export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: boolean } = {}): Promise<Analysis> {
   const params = effectiveParams(rules);
   const sources = await loadSources();
 
@@ -98,10 +113,22 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
   ]);
   const completedN = completed[0]?.n ?? 0;
 
+  // How each news stock has already traded (gap, move today, prior day), plus SPY and whether the market is open.
+  const [reactions, clock] = await Promise.all([
+    marketReactions(news.flatMap(n => n.symbols.slice(0, 3))).catch(() => new Map<string, Reaction>()),
+    alpaca.clock().catch(() => null),
+  ]);
+  const marketOpen = !!clock?.is_open;
+  const mkt = (syms: string[]) => {
+    const lines = syms.slice(0, 3).map(sym => reactions.get(sym)).filter((r): r is Reaction => !!r).map(r => formatReaction(r, marketOpen));
+    return lines.length ? ` {mkt: ${lines.join(" | ")}}` : "";
+  };
+  const spy = reactions.get("SPY");
+
   const fmtNews = news.map(n => {
     const pub = n.published_at ? new Date(n.published_at).toISOString().slice(0, 16).replace("T", " ") + "Z" : "unknown";
     const sum = (n.summary || "").slice(0, n.source_key === "sec_8k" ? SEC8K_SUMMARY_CHARS : SUMMARY_CHARS);
-    return `[${n.id}] (${n.source_key}, ${pub}) ${n.symbols.length ? n.symbols.join(",") : "-"} | ${n.headline}${sum ? ` — ${sum}` : ""}`;
+    return `[${n.id}] (${n.source_key}, ${pub}) ${n.symbols.length ? n.symbols.join(",") : "-"} | ${n.headline}${sum ? ` — ${sum}` : ""}${mkt(n.symbols)}`;
   }).join("\n");
 
   const extra = rules.extra_instructions?.length
@@ -109,6 +136,8 @@ export async function analyzeNews(run: Run, rules: Rules): Promise<Analysis> {
     : "(none)";
 
   const prompt = `Today (New York): ${nyDate()}.
+Session: ${marketOpen ? "market OPEN — market orders fill now" : "PRE-OPEN — market orders fill at today's open"}.
+Market: ${spy ? formatReaction(spy, marketOpen) : "SPY data unavailable"}.
 
 ## Source reliability (0..1). Effective trust = learned trust (from our realised alpha) × manual weight set by the desk; candidates are scored with the effective trust.
 ${[...sources.values()].map(s => s.manual_weight <= 0
@@ -136,7 +165,7 @@ The target matters, but never lower your quality bar to hit it: only propose tra
 ## Lessons from our recent closed trades
 ${lessons.length ? lessons.map(l => `- ${l.symbol} (alpha ${l.alpha_pct?.toFixed(2) ?? "?"}%): ${l.lesson}`).join("\n") : "(none yet)"}
 
-## News batch (format: [id] (source, published UTC) symbols | headline — summary)
+## News batch (format: [id] (source, published UTC) symbols | headline — summary {mkt: price reaction so far})
 ${fmtNews}
 
 Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best first.`;
@@ -145,7 +174,8 @@ Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best f
   const raw = await askJson<Raw>({ purpose: "analysis", runId: run.id, system: SYSTEM, prompt, temperature: 0.2 });
 
   // Only mark as analysed once the model actually saw them (a failed call leaves them for the next run).
-  await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [news.map(n => n.id)]);
+  // (A preview leaves them unanalysed so the real run still sees them.)
+  if (!opts.preview) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [news.map(n => n.id)]);
 
   const candidates: Candidate[] = [];
   for (const c of Array.isArray(raw?.candidates) ? raw.candidates : []) {

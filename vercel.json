@@ -3,6 +3,6 @@
     { "path": "/api/cron/morning", "schedule": "0 13 * * 1-5" },
     { "path": "/api/cron/midday",  "schedule": "0 15 * * 1-5" },
     { "path": "/api/cron/exit",    "schedule": "30 19 * * 1-5" },
-    { "path": "/api/cron/inbox",   "schedule": "0 17 * * 1-5" }
+    { "path": "/api/cron/afternoon", "schedule": "0 17 * * 1-5" }
   ]
 }

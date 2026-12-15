@@ -3,7 +3,7 @@ import { q, one } from "./db";
 import { getRules, RULE_BOUNDS, type RuleParams, type Rules } from "./config";
 import { effectiveParams, clamp, dateStr } from "./engine/util";
 
-export const TRADING_RUN_KINDS = ["morning", "midday", "manual"];
+export const TRADING_RUN_KINDS = ["morning", "midday", "afternoon", "manual"];
 
 export type SourceView = {
   key: string; name: string; kind: string; learned: number; weight: number; effective: number;

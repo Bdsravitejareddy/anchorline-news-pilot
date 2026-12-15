@@ -53,7 +53,7 @@ async function loadReportData() {
     one<{ cost: number; calls: number }>("SELECT coalesce(sum(cost_usd),0)::float AS cost, count(*)::int AS calls FROM ai_usage WHERE created_at > $1", [sinceIso]),
     one<{ cost: number }>("SELECT coalesce(sum(cost_usd),0)::float AS cost FROM ai_usage"),
     one<{ id: number; kind: string; started_at: unknown; log: unknown; dry_run: boolean; status: string }>(
-      "SELECT id, kind, started_at, log, dry_run, status FROM runs WHERE kind IN ('morning','midday') ORDER BY started_at DESC LIMIT 1"),
+      "SELECT id, kind, started_at, log, dry_run, status FROM runs WHERE kind IN ('morning','midday','afternoon') ORDER BY started_at DESC LIMIT 1"),
   ]);
 
   // Only count buys that actually belong to "since last report": pending (queued for open) or created/entered since.

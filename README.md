@@ -27,7 +27,7 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 |---|---|---|---|---|
 | `/api/cron/morning` | 13:00 | 8:00 am | 6:30 pm | inbox → trade (queued for open) → **daily report** |
 | `/api/cron/midday`  | 15:00 | 10:00 am | 8:30 pm | inbox → trade |
-| `/api/cron/inbox`   | 17:00 | 12:00 pm | 10:30 pm | inbox |
+| `/api/cron/afternoon` | 17:00 | 12:00 pm | 10:30 pm | inbox → trade |
 | `/api/cron/exit`    | 19:30 | 2:30 pm | 1:00 am | inbox → exits (close-all on last pilot day) |
 
 Vercel Hobby crons may fire anywhere within the scheduled hour. For tighter timing or more frequent inbox checks, also point an external scheduler (e.g. cron-job.org) at `https://<app>/api/cron/inbox?key=<CRON_SECRET>` every 15 minutes.

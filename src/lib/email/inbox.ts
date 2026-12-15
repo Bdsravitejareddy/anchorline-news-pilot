@@ -249,7 +249,12 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
       await finish("question", action);
       return { handled: true, markSeen: true };
     }
-    await finish("other", "no action needed (not a rule change or question)");
+    // Always acknowledge the investment head, so he knows the system received his email.
+    await reply(m, null, [
+      "Received and logged. This email did not change any pilot conditions or positions.",
+      "To change a condition, state it plainly (for example: \"From tomorrow, no single stock above 5% of the portfolio\"). Questions about trades or performance are answered automatically.",
+    ]);
+    await finish("other", "acknowledged; no rule change (not a rule change or question)");
     return { handled: true, markSeen: true };
   } catch (e) {
     const err = String((e as Error)?.message || e);

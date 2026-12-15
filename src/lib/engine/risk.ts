@@ -8,6 +8,8 @@ import type { Analysis, Candidate, NewsRow } from "./analyze";
 import { effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
 
 const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
+/** Conviction 0.5 is a coin flip: never trade below this, whatever the source trust. */
+export const MIN_CONVICTION = 0.55;
 
 export type Accepted = Candidate & {
   price: number; qty: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[];
@@ -111,6 +113,7 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
       const t = analysis.sources.get(n.source_key)?.trust ?? 0.5;
       if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
     }
+    if (c.conviction < MIN_CONVICTION) { reject(c, `conviction ${c.conviction.toFixed(2)} < ${MIN_CONVICTION} (no edge)`, null, sourceTrust, sourceKey); continue; }
     const score = c.conviction * sourceTrust;
     if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
