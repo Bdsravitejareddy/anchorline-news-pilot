@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**31 of 31 checks passed.**
+**35 of 35 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -17,7 +17,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Question gets an answer | Re: How are we doing? |
 | ✅ | Personal newsletter: sender, subject and body are not stored or shown | stored rows with its content: 0; logged as 'ignored' |
 | ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k2:200 |
-| ✅ | WAVE bought within the new 5% cap | 60 sh ≈ $3660 |
+| ✅ | WAVE bought within the new 5% cap | 1 sh ≈ $61 |
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
@@ -30,25 +30,29 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
-| ✅ | No position above 10% of the $100k book | largest ≈ 3.77% |
-| ✅ | Cash never went negative | final cash $100353.59 |
+| ✅ | No position above 10% of the $100k book | largest ≈ 0.54% |
+| ✅ | Cash never went negative | final cash $100008.58 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
 | ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
+| ✅ | Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5 | 10 / 100 / 1000 / 10000 |
+| ✅ | Trust starts at 1, rises after a win, falls after a loss, and stays within 0–2 | one win → 1.25, one loss → 0.75, 30 wins → 1.98, 30 losses → 0.02 |
+| ✅ | Buys from sources with no track record use the $100 starting stake (whole shares, at most 3x) | NOVA $51, HLTH $73, ORBT $82, WAVE $61 |
+| ✅ | A source that keeps being right gets bigger positions | LATE $536 (trust 1.37) |
 | ✅ | No calls escaped to the real internet |  |
 
 ## Trades
 
 | Symbol | Qty | Entry | Status | Exit reason | P&L |
 |---|---|---|---|---|---|
-| NOVA | 74 | 51 | closed | take_profit | 301.92 |
-| HLTH | 44 | 73 | closed | deadline | 60.72 |
-| ORBT | 85 | 41 | closed | stop_loss | -146.2 |
-| WAVE | 60 | 61 | closed | deadline | 103.8 |
-| LATE | 145 | 25.5 | closed | pilot_end | 33.35 |
+| NOVA | 1 | 51 | closed | take_profit | 4.08 |
+| HLTH | 1 | 73 | closed | deadline | 1.38 |
+| ORBT | 2 | 41 | closed | stop_loss | -3.44 |
+| WAVE | 1 | 61 | closed | deadline | 1.73 |
+| LATE | 21 | 25.5 | closed | pilot_end | 4.83 |
 
-Total realised P&L: $353.59; final simulated cash $100353.59.
+Total realised P&L: $8.58; final simulated cash $100008.58.
 
 ## Problems the system logged (as the operator sees them on /health)
 

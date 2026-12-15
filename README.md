@@ -5,10 +5,10 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 ## How it works
 1. **Ingest** — Alpaca/Benzinga news, SEC EDGAR 8-K filings, PR Newswire, Business Wire, Federal Reserve press releases (`src/lib/engine/news.ts`).
 2. **Analyse** — Gemini proposes candidates; each must cite news items we actually fetched (`analyze.ts`).
-3. **Risk** (code, not AI) — ≤10% per stock, cash floor (no margin), max open positions, sell within 3 trading days, score = conviction × learned source trust ≥ threshold (`risk.ts`).
+3. **Risk** (code, not AI) — ≤10% per stock, cash floor (no margin), max open positions, sell within 3 trading days. **Buy on the news:** AI conviction × min(source trust, 1) ≥ 0.55. **Size by trust:** every source starts at trust 1.0 (scale 0–2); the stake is $100 at 1.0 and ×10 for every +0.5 a source earns (≈$316 at 1.25, $1,000 at 1.5, up to the 10% cap at 2.0), less below 1.0; whole shares, one share allowed up to 3× the stake (`risk.ts`, `util.ts`).
 4. **Execute** — bracket orders (market entry + stop-loss + take-profit, GTC) with a written, checkable reason and news links (`execute.ts`).
 5. **Exit & reconcile** — deadline exits, position-cap trims, full close-out on the last pilot day; fills synced, P&L and alpha vs SPY computed (`exits.ts`, `reconcile.ts`).
-6. **Learn** — each closed trade updates its source's trust and gets an AI post-mortem lesson (`learn.ts`).
+6. **Learn** — each closed trade moves its source's trust (a +3% win vs SPY takes 1.0 → ~1.25, a −3% loss → ~0.75, then blended toward the source's hit rate) and gets an AI post-mortem lesson (`learn.ts`). A source with 4+ trades and under 25% wins is ignored.
 7. **Email** — only authenticated mail from the investment head's address can change the rules; others are logged and ignored. Daily report before US open (`src/lib/email/`).
 
 ## Dashboard

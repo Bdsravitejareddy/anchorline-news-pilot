@@ -262,7 +262,7 @@ export async function upsertNews(items: NewsInput[]): Promise<number> {
 
 export async function ingestNews(run: Run): Promise<number> {
   // Sources added after the schema was first applied: make sure their row exists (the schema is not re-run on existing databases).
-  await q("INSERT INTO sources (key, name, kind, trust) VALUES ('google_news','Google News (broad market queries)','newswire',0.5) ON CONFLICT (key) DO NOTHING")
+  await q("INSERT INTO sources (key, name, kind, trust) VALUES ('google_news','Google News (broad market queries)','newswire',1) ON CONFLICT (key) DO NOTHING")
     .catch(() => {});
   const universe = await tickerUniverse();
   const sources: [string, () => Promise<NewsInput[]>][] = [

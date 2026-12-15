@@ -209,7 +209,7 @@ export async function logIntervention(a: {
 
 export const EDITABLE_PARAMS = [
   "minScore", "targetPositionPct", "maxPositionPct", "maxNewTradesPerRun", "maxOpenPositions",
-  "stopLossPct", "takeProfitPct", "minCashPct", "maxHoldTradingDays",
+  "stopLossPct", "takeProfitPct", "minCashPct", "maxHoldTradingDays", "baseStakeUsd",
 ] as const;
 export type EditableParam = (typeof EDITABLE_PARAMS)[number];
 
@@ -222,7 +222,7 @@ export function paramBounds(k: EditableParam): [number, number] {
   const c = COMMITTEE[k];
   return c ? [Math.max(lo, c[0]), Math.min(hi, c[1])] : [lo, hi];
 }
-export const paramStep = (k: EditableParam) => (k === "minScore" ? 0.01 : INTEGER.has(k) ? 1 : 0.5);
+export const paramStep = (k: EditableParam) => (k === "minScore" ? 0.01 : k === "baseStakeUsd" ? 10 : INTEGER.has(k) ? 1 : 0.5);
 
 /** Validate + clamp a raw form value; returns the value and a note if it had to be adjusted. */
 export function cleanParam(k: EditableParam, raw: unknown): { value: number | null; note?: string } {
@@ -237,8 +237,9 @@ export function cleanParam(k: EditableParam, raw: unknown): { value: number | nu
 }
 
 export const PARAM_LABEL: Record<EditableParam, string> = {
-  minScore: "Minimum score (conviction × trust)", targetPositionPct: "Target position size (% of equity)",
+  minScore: "Buy bar (AI conviction × source trust, capped at 1)", targetPositionPct: "Target position size (% of equity, not used: size follows trust)",
   maxPositionPct: "Max position size (% of equity)", maxNewTradesPerRun: "Max new trades per run",
   maxOpenPositions: "Max open positions", stopLossPct: "Stop-loss (%)", takeProfitPct: "Take-profit (%)",
   minCashPct: "Cash floor (% of equity)", maxHoldTradingDays: "Max holding period (trading days)",
+  baseStakeUsd: "Stake at source trust 1.0 ($; ×10 per +0.5 trust)",
 };

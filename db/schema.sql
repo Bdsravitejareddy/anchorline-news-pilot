@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS sources (
   key TEXT PRIMARY KEY,                 -- e.g. 'alpaca_news', 'sec_8k', 'globenewswire', 'fed'
   name TEXT NOT NULL,
   kind TEXT NOT NULL,                   -- filing | press_release | newswire | macro
-  trust REAL NOT NULL DEFAULT 0.6,      -- 0..1, learned
+  trust REAL NOT NULL DEFAULT 1,        -- 0..2, learned; every source starts at 1 (no track record)
   trades INT NOT NULL DEFAULT 0,
   wins INT NOT NULL DEFAULT 0,
   cum_alpha REAL NOT NULL DEFAULT 0,
@@ -101,19 +101,20 @@ CREATE TABLE IF NOT EXISTS families (
 
 INSERT INTO rules (id, params) VALUES (1, '{
   "maxPositionPct": 10, "targetPositionPct": 7, "minCashPct": 10, "maxOpenPositions": 10,
-  "maxHoldTradingDays": 3, "stopLossPct": 4, "takeProfitPct": 8, "minScore": 0.45,
+  "maxHoldTradingDays": 3, "stopLossPct": 4, "takeProfitPct": 8, "minScore": 0.55,
   "maxNewTradesPerRun": 4, "allowShort": false, "minPrice": 5, "blockedSymbols": [], "blockedSectors": [],
   "tradingPaused": false
 }') ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO sources (key, name, kind, trust) VALUES
- ('alpaca_news','Alpaca / Benzinga news feed','newswire',0.55),
- ('sec_8k','SEC EDGAR 8-K filings','filing',0.75),
- ('globenewswire','GlobeNewswire press releases','press_release',0.6),
- ('prnewswire','PR Newswire press releases','press_release',0.6),
- ('businesswire','Business Wire press releases','press_release',0.6),
- ('fed','Federal Reserve press releases','macro',0.7),
- ('google_alerts','Google Alerts (curated event queries)','newswire',0.55)
+ ('alpaca_news','Alpaca / Benzinga news feed','newswire',1),
+ ('sec_8k','SEC EDGAR 8-K filings','filing',1),
+ ('globenewswire','GlobeNewswire press releases','press_release',1),
+ ('prnewswire','PR Newswire press releases','press_release',1),
+ ('businesswire','Business Wire press releases','press_release',1),
+ ('fed','Federal Reserve press releases','macro',1),
+ ('google_alerts','Google Alerts (curated event queries)','newswire',1),
+ ('google_news','Google News (broad market queries)','newswire',1)
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO families (id, name, contact, share_pct) VALUES
@@ -156,3 +157,20 @@ CREATE TABLE IF NOT EXISTS incidents (
   first_seen TIMESTAMPTZ NOT NULL DEFAULT now(), last_seen TIMESTAMPTZ NOT NULL DEFAULT now(), notified_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS incidents_last_seen ON incidents(last_seen DESC);
+
+-- Source trust on a 0..2 scale: every source starts at 1 (no track record), learning moves it between 0 and 2, and the
+-- position size grows with it ($100 at trust 1, x10 per +0.5). The buy decision rests on the news: AI conviction x
+-- min(trust, 1) must reach minScore 0.55. One-time switch for existing databases, guarded by sources.trust_scale.
+ALTER TABLE sources ALTER COLUMN trust SET DEFAULT 1;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS trust_scale INT NOT NULL DEFAULT 1;
+INSERT INTO interventions (action, detail, actor)
+  SELECT 'params', jsonb_build_object(
+      'summary', 'Buy rule rests on the news (AI conviction x min(source trust, 1) >= 0.55). Source trust reset to 1.0 on a 0-2 scale. Position size grows with source trust: $100 at 1.0, x10 per +0.5, within the 10% cap.',
+      'minScore', jsonb_build_object('from', (SELECT params->'minScore' FROM rules WHERE id = 1), 'to', 0.55),
+      'baseStakeUsd', 100, 'stakeTenfoldPerTrust', 0.5, 'trustResetTo', 1),
+    'system (approved by the operator)'
+  WHERE EXISTS (SELECT 1 FROM sources WHERE trust_scale = 1);
+UPDATE rules SET params = params || '{"minScore": 0.55, "baseStakeUsd": 100, "stakeTenfoldPerTrust": 0.5}'::jsonb, updated_at = now()
+  WHERE id = 1 AND EXISTS (SELECT 1 FROM sources WHERE trust_scale = 1);
+UPDATE sources SET trust = 1, trust_scale = 2, updated_at = now() WHERE trust_scale = 1;
+ALTER TABLE sources ALTER COLUMN trust_scale SET DEFAULT 2;

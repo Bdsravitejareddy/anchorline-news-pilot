@@ -12,13 +12,13 @@ import { formatReaction, marketReactions, type Reaction } from "./market";
 export type NewsRow = {
   id: number; source_key: string; url: string; headline: string; summary: string | null; symbols: string[]; published_at: string | null;
 };
-/** `trust` is the EFFECTIVE trust used for scoring = clamp(learned × manual_weight, 0, 1). Learning only ever updates learned_trust. */
+/** `trust` is the EFFECTIVE trust = clamp(learned × manual_weight, 0, 2); every source starts at 1. Learning only ever updates learned_trust. */
 export type SourceRow = {
   key: string; name: string; kind: string; trust: number; learned_trust: number; manual_weight: number;
   trades: number; wins: number; cum_alpha: number;
 };
 
-export const effectiveTrust = (learned: number, weight: number) => clamp(learned * weight, 0, 1);
+export const effectiveTrust = (learned: number, weight: number) => clamp(learned * weight, 0, 2);
 
 export type Candidate = {
   symbol: string; news_ids: number[]; catalyst: string; thesis: string; conviction: number;
@@ -153,7 +153,7 @@ export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: bool
 Session: ${marketOpen ? "market OPEN — market orders fill now" : "PRE-OPEN — market orders fill at today's open"}.
 Market: ${spy ? formatReaction(spy, marketOpen) : "SPY data unavailable"}.
 
-## Source reliability (0..1). Effective trust = learned trust (from our realised alpha) × manual weight set by the desk; candidates are scored with the effective trust.
+## Source reliability (0..2; every source starts at 1.0 = no track record). Effective trust = learned trust (from our realised alpha) × manual weight set by the desk. A source below 1.0 has been leading us wrong, so its news needs more conviction; a source above 1.0 has been right and gets bigger positions. Judge the news itself: your conviction is about the event, not the source.
 ${[...sources.values()].map(s => s.manual_weight <= 0
     ? `- ${s.key}: ${s.name} — MUTED by the desk (manual weight 0); its items are excluded`
     : `- ${s.key}: ${s.name} — effective trust ${s.trust.toFixed(2)} (learned ${s.learned_trust.toFixed(2)} × manual weight ${s.manual_weight.toFixed(1)}; ${s.trades} trades, ${s.wins} beat SPY)`).join("\n")}

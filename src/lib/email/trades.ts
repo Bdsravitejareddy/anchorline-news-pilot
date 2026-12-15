@@ -69,12 +69,12 @@ const confidence = (c: number | null | undefined) =>
   c == null ? "" : c >= 0.75 ? "high" : c >= 0.6 ? "moderate" : "modest";
 
 /** How the trading works, with the numbers taken from the live rules so the email can't go stale. */
-export function howItWorks(p: Pick<RuleParams, "maxPositionPct" | "minCashPct" | "stopLossPct" | "takeProfitPct" | "maxHoldTradingDays">): string[] {
+export function howItWorks(p: Pick<RuleParams, "maxPositionPct" | "minCashPct" | "stopLossPct" | "takeProfitPct" | "maxHoldTradingDays" | "baseStakeUsd">): string[] {
   const days = p.maxHoldTradingDays === 1 ? "one trading day" : `${p.maxHoldTradingDays} trading days`;
   return [
     "We read company news as it arrives and only act on specific, recent events: an analyst upgrade, a contract win, earnings, or a regulatory filing.",
-    "An AI model judges each event and gives a confidence score. We weigh that by how much we trust the news source, and skip weak ideas.",
-    `We never put more than ${p.maxPositionPct}% of the portfolio into one stock, and we always keep at least ${p.minCashPct}% in cash.`,
+    "An AI model judges each event and gives a confidence score. We buy only when the news itself is convincing, and a source that has led us wrong needs stronger news.",
+    `How much we buy depends on how far we trust the source: a source with no track record gets a small $${p.baseStakeUsd} position, and the stake grows tenfold for each step of proven accuracy, never above ${p.maxPositionPct}% of the portfolio per stock. We always keep at least ${p.minCashPct}% in cash.`,
     `Right after a buy we set a stop-loss ${p.stopLossPct}% below the price and a take-profit ${p.takeProfitPct}% above it. A loss is capped and a gain is locked in.`,
     `Every trade is sold within ${days}. If neither level is hit, we sell on the deadline at whatever the price is.`,
     "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source next time.",
@@ -154,7 +154,7 @@ export function howItEnded(ev: TradeEvent): string[] {
 }
 
 export function tradeEmail(ev: TradeEvent, policy: RuleParams | null = null): { subject: string; text: string; html: string } {
-  const rules = policy ?? { maxPositionPct: 10, minCashPct: 10, stopLossPct: 4, takeProfitPct: 8, maxHoldTradingDays: 3 };
+  const rules = policy ?? { maxPositionPct: 10, minCashPct: 10, stopLossPct: 4, takeProfitPct: 8, maxHoldTradingDays: 3, baseStakeUsd: 100 };
   const qty = ev.qty;
   const headline =
     ev.kind === "queued" ? `We placed an order to buy ${qty} ${ev.symbol}` :

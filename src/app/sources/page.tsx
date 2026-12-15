@@ -48,7 +48,7 @@ export default async function SourcesPage() {
           </div>
 
           <div className="cols cols-21 pa-start">
-            <Panel title="Trust over time" sub="Learned trust per source after each closed trade (0 = ignore, 1 = fully trusted)">
+            <Panel title="Trust over time" sub="Learned trust per source after each closed trade (0 = ignore, 1 = starting point, 2 = proven right)">
               <TrustChart sources={sources.map(s => ({ key: s.key, name: s.name, current: s.trust }))} points={history} />
             </Panel>
             <Panel title="How trust is learned">
@@ -56,7 +56,9 @@ export default async function SourcesPage() {
                 <li>Every buy cites the news that triggered it; the <b>lead source</b> gets the credit or blame.</li>
                 <li>When the trade closes, its return is compared with SPY over the same days (<b>alpha</b>).</li>
                 <li>Trust nudges up after beating SPY and down after lagging it, then is blended toward the source&apos;s <b>win rate</b> — the more trades, the more the win rate counts.</li>
-                <li>Trust stays between 0.05 and 0.95. <b>Score = AI conviction × effective trust</b> must clear the buy threshold.</li>
+                <li>Every source starts at <b>1.0</b> and trust stays between 0 and 2.</li>
+                <li><b>Whether to buy rests on the news:</b> AI conviction × effective trust (capped at 1) must clear the buy threshold, so a source that keeps leading us wrong needs stronger news.</li>
+                <li><b>How much to buy rests on trust:</b> $100 at trust 1.0, ×10 for every +0.5 (about $1,000 at 1.5, up to the 10% cap at 2.0), and less below 1.0.</li>
               </ol>
               <p className="muted small">Effective trust = learned trust × manual weight set by the investment head on <Link href="/strategy">Strategy</Link>.</p>
             </Panel>

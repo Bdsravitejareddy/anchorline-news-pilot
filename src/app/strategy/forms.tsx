@@ -42,7 +42,7 @@ export function ActionForm({ action, children, label, pendingLabel, tone, small,
 export function WeightControl({ action, sourceKey, weight, learned }: { action: Act; sourceKey: string; weight: number; learned: number }) {
   const [w, setW] = useState(weight);
   const [state, formAction] = useActionState(action, null);
-  const eff = Math.min(1, Math.max(0, learned * w));
+  const eff = Math.min(2, Math.max(0, learned * w));
   return (
     <form action={formAction} className="sx-weight">
       <input type="hidden" name="key" value={sourceKey} />

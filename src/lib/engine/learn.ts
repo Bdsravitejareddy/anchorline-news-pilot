@@ -2,17 +2,19 @@
 import { q, one } from "../db";
 import { askJson } from "../gemini";
 import type { Run } from "../runs";
-import { clamp, type TradeRow } from "./util";
+import { TRUST_MAX, TRUST_MIN, clamp, type TradeRow } from "./util";
 
 /**
- * Trust update (pure). Momentum step on alpha (tanh keeps one outlier from dominating), blended with the
- * Laplace-smoothed win rate so trust converges to the source's hit rate as evidence accumulates.
+ * Trust update (pure), on a 0..2 scale where every source starts at 1 (no track record).
+ * Momentum step on alpha vs SPY (tanh keeps one outlier from dominating), blended with the Laplace-smoothed hit rate
+ * scaled to 0..2 (1.0 with no evidence), so trust converges to how often the source is right as evidence accumulates.
+ * From 1.0: a +3% win -> ~1.25 (stake $100 -> ~$316), a -3% loss -> ~0.75 (stake -> ~$32).
  */
 export function updatedTrust(old: number, alphaPct: number, trades: number, wins: number): number {
-  const momentum = old + 0.15 * Math.tanh(alphaPct / 3);
-  const laplace = (wins + 1) / (trades + 2);
-  const w = trades / (trades + 4); // weight on win rate grows with sample size (0.2 after 1 trade, 0.5 after 4)
-  return clamp((1 - w) * momentum + w * laplace, 0.05, 0.95);
+  const momentum = old + 0.3 * Math.tanh(alphaPct / 3);
+  const hitRate = (2 * (wins + 1)) / (trades + 2);
+  const w = trades / (trades + 4); // weight on hit rate grows with sample size (0.2 after 1 trade, 0.5 after 4)
+  return clamp((1 - w) * momentum + w * hitRate, TRUST_MIN, TRUST_MAX);
 }
 
 export async function learn(run: Run, trade: TradeRow): Promise<void> {

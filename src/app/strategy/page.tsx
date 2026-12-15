@@ -128,16 +128,16 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
           <ol className="sx-steps">
             <li><b>Read the news.</b> Every run pulls fresh items from {d.sources.filter(s => s.weight > 0).length} sources (SEC 8-Ks, newswires, Fed, Google Alerts){d.sources.some(s => s.weight === 0) ? `; muted: ${d.sources.filter(s => s.weight === 0).map(s => s.key).join(", ")}` : ""}.</li>
             <li><b>AI proposes ideas.</b> Gemini looks for specific company events likely to lift a stock within the holding window, cites the news, and gives a calibrated conviction (0–1).</li>
-            <li><b>Score.</b> score = conviction × source trust, where trust = learned trust × manual weight. Ideas need <b>score ≥ {p.minScore}</b>.</li>
+            <li><b>Decide on the news.</b> score = conviction × source trust capped at 1 (trust = learned trust × manual weight, 0–2, every source starts at 1). Ideas need <b>score ≥ {p.minScore}</b>, so the news itself must convince; a source that has led us wrong needs stronger news.</li>
             <li><b>Hard checks.</b> Long-only, listed US stocks ≥ ${p.minPrice}, the cited news must name the company, not already held, not blocked, and must pass the standing instructions (compliance check fails closed).</li>
-            <li><b>Size.</b> Best scores first; {p.targetPositionPct}% of equity at full strength (half at the threshold), never above {p.maxPositionPct}% per stock, keeping {p.minCashPct}% cash. At most {p.maxNewTradesPerRun} new trades per run and {p.maxOpenPositions} open.</li>
+            <li><b>Size by trust.</b> Best scores first; ${p.baseStakeUsd} for a source at trust 1.0, ×10 for every +{p.stakeTenfoldPerTrust} of trust it earns (less below 1.0), whole shares, never above {p.maxPositionPct}% per stock, keeping {p.minCashPct}% cash. At most {p.maxNewTradesPerRun} new trades per run and {p.maxOpenPositions} open.</li>
             <li><b>Protect &amp; exit.</b> Bracket order with stop-loss −{p.stopLossPct}% and take-profit +{p.takeProfitPct}%; sold by trading day {p.maxHoldTradingDays} at the latest.</li>
             <li><b>Learn.</b> After each exit, the cited source&apos;s learned trust moves with the trade&apos;s alpha vs SPY.</li>
           </ol>
           <dl className="dl sx-dl">
             <dt>Trading</dt><dd>{p.tradingPaused ? <Pill tone="warn">Paused</Pill> : <Pill tone="pos">Active</Pill>} {live ? "live paper orders" : `dry run until ${env.pilotStart()}`}</dd>
-            <dt>Score threshold</dt><dd>{p.minScore}</dd>
-            <dt>Target / max size</dt><dd>{pct(p.targetPositionPct, 1)} / {pct(p.maxPositionPct, 1)} of equity</dd>
+            <dt>Buy bar</dt><dd>{p.minScore} (conviction × trust capped at 1)</dd>
+            <dt>Stake / max size</dt><dd>${p.baseStakeUsd} at trust 1.0, ×10 per +{p.stakeTenfoldPerTrust} trust / {pct(p.maxPositionPct, 1)} of equity</dd>
             <dt>Cash floor</dt><dd>{pct(p.minCashPct, 0)}</dd>
             <dt>New trades per run</dt><dd>{p.maxNewTradesPerRun}</dd>
             <dt>Max open positions</dt><dd>{p.maxOpenPositions}</dd>

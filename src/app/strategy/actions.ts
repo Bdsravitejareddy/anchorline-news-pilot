@@ -79,7 +79,7 @@ export async function setSourceWeightAction(_: ActionState, fd: FormData): Promi
     const src = await one<{ name: string; trust: number; manual_weight: number }>("SELECT name, trust, manual_weight FROM sources WHERE key = $1", [key]);
     if (!src) return done(false, `Unknown source "${key}".`);
     const old = Number(src.manual_weight), learned = Number(src.trust);
-    const eff = (w: number) => Math.min(1, Math.max(0, learned * w)).toFixed(2);
+    const eff = (w: number) => Math.min(2, Math.max(0, learned * w)).toFixed(2);
     const before = await getRules();
     await q("UPDATE sources SET manual_weight = $2 WHERE key = $1", [key, weight]);
     const muted = weight === 0 ? " (muted: its news is excluded from analysis)" : "";

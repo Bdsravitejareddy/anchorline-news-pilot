@@ -5,7 +5,7 @@ import { askJson } from "../gemini";
 import { nyDate, type Rules, type RuleParams } from "../config";
 import type { Run } from "../runs";
 import type { Analysis, Candidate, NewsRow } from "./analyze";
-import { effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
+import { TRUST_START, effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
 
 const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
 
@@ -135,14 +135,16 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     const about = cited.some(n => n.symbols.includes(c.symbol) || textMentionsCompany(`${n.headline} ${n.summary ?? ""}`, c.symbol, asset.name));
     if (!about) { reject(c, "cited news does not mention this company"); continue; }
 
-    // Effective trust (learned × manual weight) of the best cited source drives the score.
-    let sourceKey = cited[0].source_key, sourceTrust = 0;
+    // Effective trust (learned × manual weight, 0..2, every source starts at 1) of the best cited source.
+    let sourceKey = cited[0].source_key, sourceTrust = -1;
     for (const n of cited) {
-      const t = analysis.sources.get(n.source_key)?.trust ?? 0.5;
+      const t = analysis.sources.get(n.source_key)?.trust ?? TRUST_START;
       if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
     }
     if (c.conviction < MIN_CONVICTION) { reject(c, `conviction ${c.conviction.toFixed(2)} < ${MIN_CONVICTION} (no edge)`, null, sourceTrust, sourceKey); continue; }
-    const score = c.conviction * sourceTrust;
+    // The decision rests on the news: the AI's conviction, discounted only if the source has been leading us wrong
+    // (trust < 1). Trust above 1 never lowers the bar for weak news; it only makes the position bigger (see sizePosition).
+    const score = c.conviction * Math.min(sourceTrust, 1);
     if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
@@ -164,7 +166,7 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   }
 
   // 2) Rank, then the investment head's free-text conditions (LLM compliance check, fail-closed).
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.score - a.score || b.sourceTrust - a.sourceTrust);
   const verdicts = await extraInstructionCheck(run, rules, scored.map(s => ({ c: s.c, assetName: s.assetName })));
 
   // 3) Allocate slots and cash in score order.
@@ -174,8 +176,9 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
-    const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, score: s.score, params: p });
-    if (size.qty < 1) { reject(s.c, `insufficient free cash (budget $${size.budget.toFixed(0)})`, s.score, s.sourceTrust, s.sourceKey); continue; }
+    const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, trust: s.sourceTrust, params: p });
+    if (size.qty < 1) { reject(s.c, size.why ?? "position too small", s.score, s.sourceTrust, s.sourceKey); continue; }
+    run.note(`size ${s.c.symbol}: ${size.qty} sh ≈ $${(size.qty * s.price).toFixed(0)} (stake $${size.stake.toFixed(0)} for ${s.sourceKey} trust ${s.sourceTrust.toFixed(2)})`);
     committed += size.qty * s.price * 1.02;
     accepted.push({ ...s.c, price: s.price, qty: size.qty, score: s.score, sourceKey: s.sourceKey, sourceTrust: s.sourceTrust, assetName: s.assetName, cited: s.cited, equity });
   }

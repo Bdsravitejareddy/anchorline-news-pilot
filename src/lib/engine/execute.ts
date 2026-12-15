@@ -26,8 +26,11 @@ export function writeReason(a: Accepted, deadline: string, stop: number, tp: num
   const n = a.cited[0];
   const news = n ? `${sourceName(n.source_key)} reported "${n.headline}" (${n.url}).` : "";
   const setup = a.conviction >= 0.75 ? "a strong" : a.conviction >= 0.6 ? "a reasonable" : "a cautious";
-  const trust = a.sourceTrust >= 0.7 ? "a strong track record" : a.sourceTrust >= 0.55 ? "a reasonable track record" : "a limited track record";
-  return `${news} ${a.catalyst.trim()} ${a.thesis.trim()} We rated this ${setup} setup, and the source has ${trust}.`;
+  const t = a.sourceTrust;
+  const trust = t >= 1.2 ? `has been right more often than not (trust ${t.toFixed(2)} of 2), so the position is larger`
+    : t > 0.95 ? `has no meaningful track record yet (trust ${t.toFixed(2)}; every source starts at 1.0), so the position is small`
+    : `has led us wrong before (trust ${t.toFixed(2)}), so the position is smaller and the news had to be stronger`;
+  return `${news} ${a.catalyst.trim()} ${a.thesis.trim()} We rated this ${setup} setup. The source ${trust}.`;
 }
 
 /**

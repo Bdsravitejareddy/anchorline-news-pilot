@@ -75,10 +75,11 @@ async function main() {
   const sent = (await import("@/lib/email/send")) as unknown as Record<string, unknown>;
   void sent;
 
-  // Fresh database state, mirroring production's minScore (0.35, changed by a logged intervention).
+  // Fresh database state, mirroring production: buy bar 0.55 on conviction x min(trust, 1), $100 stake at trust 1.0, every source at trust 1.
   await q("SELECT 1");
   await q("TRUNCATE trades, decisions, news_items, emails, runs, incidents, ai_usage, equity_snapshots, interventions, rule_changes, trust_history RESTART IDENTITY CASCADE");
-  await q(`UPDATE rules SET params = params || '{"minScore":0.35}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
+  await q(`UPDATE rules SET params = params || '{"minScore":0.55,"baseStakeUsd":100,"stakeTenfoldPerTrust":0.5}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
+  await q("UPDATE sources SET trust = 1, trades = 0, wins = 0, cum_alpha = 0, manual_weight = 1");
 
   const cron = async (kind: "morning" | "midday" | "afternoon" | "exit" | "inbox", day: string, hhmm: string) => {
     advanceTo(atNY(day, hhmm));
@@ -233,6 +234,29 @@ async function main() {
     .then(() => "answered", (e: Error) => e.message);
   world.fail.geminiHang = 0;
   check("A hung AI call is cut off by its time limit instead of stalling the run", /timed out/.test(hung), hung);
+  // Trust-based sizing: every source starts at 1.0 with a $100 stake; the stake grows only as a source proves right.
+  const { stakeFor, TRUST_MIN, TRUST_MAX } = await import("@/lib/engine/util");
+  const { updatedTrust } = await import("@/lib/engine/learn");
+  const sp = { baseStakeUsd: 100, stakeTenfoldPerTrust: 0.5 };
+  check("Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5",
+    Math.round(stakeFor(1, sp)) === 100 && Math.round(stakeFor(1.5, sp)) === 1000 && Math.round(stakeFor(0.5, sp)) === 10,
+    `${stakeFor(0.5, sp).toFixed(0)} / ${stakeFor(1, sp).toFixed(0)} / ${stakeFor(1.5, sp).toFixed(0)} / ${stakeFor(2, sp).toFixed(0)}`);
+  let hi = 1, lo = 1;
+  for (let i = 1; i <= 30; i++) { hi = updatedTrust(hi, 20, i, i); lo = updatedTrust(lo, -20, i, 0); }
+  const win1 = updatedTrust(1, 3, 1, 1), loss1 = updatedTrust(1, -3, 1, 0);
+  check("Trust starts at 1, rises after a win, falls after a loss, and stays within 0–2",
+    win1 > 1 && loss1 < 1 && hi <= TRUST_MAX && lo >= TRUST_MIN && hi > 1.8 && lo < 0.2,
+    `one win → ${win1.toFixed(2)}, one loss → ${loss1.toFixed(2)}, 30 wins → ${hi.toFixed(2)}, 30 losses → ${lo.toFixed(2)}`);
+  const sized = all as unknown as { symbol: string; qty: number; entry_price: string | null; source_trust: number | null }[];
+  const value = (t: (typeof sized)[number]) => t.qty * Number(t.entry_price || 0);
+  const fresh = sized.filter(t => t.entry_price && Number(t.source_trust) <= 1.0001);
+  const proven = sized.filter(t => t.entry_price && Number(t.source_trust) > 1.05);
+  check("Buys from sources with no track record use the $100 starting stake (whole shares, at most 3x)",
+    fresh.length > 0 && fresh.every(t => value(t) <= 300),
+    fresh.map(t => `${t.symbol} $${value(t).toFixed(0)}`).join(", ") || "none");
+  check("A source that keeps being right gets bigger positions",
+    proven.length > 0 && proven.every(t => value(t) > 150),
+    proven.map(t => `${t.symbol} $${value(t).toFixed(0)} (trust ${Number(t.source_trust).toFixed(2)})`).join(", ") || "none");
   check("No calls escaped to the real internet", world.unmocked.length === 0, world.unmocked.slice(0, 5).join(", "));
 
   const incidents = await q<{ code: string; where_: string; severity: string; title: string; what: string; root_cause: string; next_steps: string[]; count: number; notified_at: string | null; detail: string }>("SELECT * FROM incidents ORDER BY first_seen");
