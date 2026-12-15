@@ -166,14 +166,15 @@ function toInbound(uid: number, parsed: ParsedMail, source: Buffer): Inbound {
 
 type Outcome = { handled: boolean; markSeen: boolean; ruleChange?: string };
 
-const PILOT_RELATED = /\b(anchorline|pilot|portfolio|trad(e|es|ing)|stocks?|shares?|buy|sell|position|karthik|anand|committee)\b/i;
 
 const PILOT_NAMED = /\b(anchorline|pilot|karthik|anand|committee)\b/i;
 
 async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
   // Unrelated mail from anyone not authorized (e.g. personal mail in a shared inbox): record only that we
   // skipped it — no subject/body stored (the email log is shown on the dashboard), no reply, left unread.
-  if (!m.authorized && !m.ownMessage && (m.automated || !PILOT_RELATED.test(`${m.subject}\n${m.body}`))) {
+  // Only mail that names the pilot is kept: generic finance words ("stocks", "buy") appear in every newsletter, and the
+  // email log is public on the dashboard, so anything else from a non-authorized sender is never stored.
+  if (!m.authorized && !m.ownMessage && (m.automated || !PILOT_NAMED.test(`${m.subject}\n${m.body}`))) {
     await q(`INSERT INTO emails (direction, message_id, classification, action_taken)
              VALUES ('in',$1,'ignored','unrelated mail from a non-authorized sender — not stored, no action') ON CONFLICT (message_id) DO NOTHING`,
       [m.messageId]);
@@ -219,7 +220,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
         }
       } else action += m.automated ? "; no reply (automated sender)" : "; no reply (does not mention the pilot)";
       await finish("unauthorized", action);
-      run.note(`inbox: unauthorized email from ${m.from}`, { subject: m.subject, why });
+      run.note(`inbox: unauthorized email about the pilot from ${m.from}`, { why });
       return { handled: true, markSeen: true };
     }
 
