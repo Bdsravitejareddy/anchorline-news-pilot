@@ -77,7 +77,8 @@ function noTradeReasons(log: unknown): string[] {
   for (const e of log as { msg?: unknown; data?: unknown }[]) {
     const d = e?.data as Record<string, unknown> | undefined;
     if (d && typeof d === "object" && !Array.isArray(d) && d.noTradeReason) out.push(String(d.noTradeReason));
-    else if (typeof e?.msg === "string" && /no[ -]?trade|nothing to (buy|trade)|no candidates|skipp/i.test(e.msg)) out.push(e.msg);
+    // Inbox/report steps share the run log; their "skipping" lines are not trading reasons.
+    else if (typeof e?.msg === "string" && !/^(inbox|report|step )/i.test(e.msg) && /no[ -]?trade|nothing to (buy|trade)|no candidates|skipp/i.test(e.msg)) out.push(e.msg);
   }
   return [...new Set(out)].slice(0, 5);
 }
