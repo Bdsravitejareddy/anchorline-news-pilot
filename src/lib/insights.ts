@@ -260,6 +260,7 @@ export function statusSentence(d: Dashboard): string {
 export function verdict(d: Dashboard): { text: string; tone: Tone } {
   const o = d.overview;
   if (d.clock.phase === "before") return { text: `Not started — trading begins ${dayLabel(d.clock.start)}.`, tone: "" };
+  if (o?.investedFrom == null) return { text: "Nothing invested yet, so there is nothing to compare with the market.", tone: "" };
   if (o?.alphaPct === null || o?.alphaPct === undefined) return { text: "Too early to compare with the market.", tone: "" };
   const a = o.alphaPct;
   if (Math.abs(a) < 0.05) return { text: "Level with the market so far.", tone: "" };
@@ -282,12 +283,12 @@ export function buildInsights(d: Dashboard, max = 6): InsightItem[] {
   if (p?.tradingPaused) out.push({ key: "paused", priority: 100, tone: "warn", icon: "⏸", lead: "Trading is paused.", text: "No new positions will be opened until the pause is lifted; exits still run.", href: "/strategy", cta: "Strategy" });
 
   // Performance vs SPY
-  if (o?.totalReturnPct != null && o.spyReturnPct != null && o.alphaPct != null) {
+  if (o?.comparePct != null && o.spyReturnPct != null && o.alphaPct != null) {
     const a = o.alphaPct;
     out.push({
       key: "perf", priority: 90, tone: a >= 0 ? "pos" : "neg", icon: a >= 0 ? "▲" : "▼",
       lead: a >= 0 ? `Beating the market by ${Math.abs(a).toFixed(2)}%.` : `Trailing the market by ${Math.abs(a).toFixed(2)}%.`,
-      text: `The portfolio is ${sp(o.totalReturnPct, 2)} (${sm(o.pnl ?? 0)}) against ${sp(o.spyReturnPct, 2)} for the S&P 500 (SPY).`,
+      text: `Since our first trade the portfolio is ${sp(o.comparePct, 2)} against ${sp(o.spyReturnPct, 2)} for the S&P 500 (SPY). Cash held before then is not counted.`,
     });
   }
 

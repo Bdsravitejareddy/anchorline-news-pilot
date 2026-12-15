@@ -1,5 +1,5 @@
 // Server-side read models for the dashboard pages. Every function may throw; pages wrap calls in `safe()`.
-import { q } from "./db";
+import { q, one } from "./db";
 import { alpaca } from "./alpaca";
 import { getRules, env, nyDate, tradingLive, type Rules } from "./config";
 
@@ -152,6 +152,10 @@ export type Overview = {
   equity: number | null; cash: number | null; positionsValue: number | null; cashPct: number | null;
   equitySource: "alpaca" | "snapshot" | null;
   totalReturnPct: number | null; pnl: number | null;
+  /** The comparison window starts at the first trade (money first went in). Null = not invested yet. */
+  investedFrom: string | null;
+  /** Portfolio return over that window (not the whole pilot), and SPY over the same window. */
+  comparePct: number | null;
   spyReturnPct: number | null; alphaPct: number | null;
   openPositions: number | null;
   stats: TradeStats | null;
@@ -190,7 +194,15 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   }
 
   const totalReturnPct = equity !== null ? (equity / STARTING_CAPITAL - 1) * 100 : null;
-  const spyReturnPct = await getSpyReturnPct().catch(() => null);
+  // Compare only from the moment money first went in. Before that the account is all cash, and "beating SPY" would
+  // just mean SPY fell while we held cash, which is not a result.
+  const investedFrom = await firstEntryTime().catch(() => null);
+  let comparePct: number | null = null, spyReturnPct: number | null = null;
+  if (investedFrom && equity !== null) {
+    const base = await equityAt(investedFrom);
+    comparePct = base ? (equity / base - 1) * 100 : null;
+    spyReturnPct = await getSpyReturnPct(investedFrom).catch(() => null);
+  }
   const rules = await getRules().catch(() => null);
   const lastRun = (await getRuns(1).catch(() => []))[0] ?? null;
 
@@ -198,28 +210,40 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   return {
     equity, cash, positionsValue, cashPct: equity && cash !== null ? (cash / equity) * 100 : null, equitySource,
     totalReturnPct, pnl: equity !== null ? equity - STARTING_CAPITAL : null,
-    spyReturnPct, alphaPct: totalReturnPct !== null && spyReturnPct !== null ? totalReturnPct - spyReturnPct : null,
+    investedFrom, comparePct, spyReturnPct,
+    alphaPct: comparePct !== null && spyReturnPct !== null ? comparePct - spyReturnPct : null,
     openPositions, stats, rules, lastRun,
     pilot: { start, end, today, live: tradingLive(today), phase: today < start ? "before" : today > end ? "after" : "during" },
     warnings,
   };
 }
 
-/** SPY % change since the pilot began: first snapshot spy_price vs latest, else Alpaca daily bars. Null before the pilot. */
-export async function getSpyReturnPct(): Promise<number | null> {
-  const start = env.pilotStart();
-  if (nyDate() < start) return null;
+/** When the first trade was entered (ISO), or null if nothing has been bought yet. */
+export async function firstEntryTime(): Promise<string | null> {
+  const r = await one<{ t: unknown }>("SELECT min(entry_at) AS t FROM trades WHERE entry_at IS NOT NULL");
+  return r?.t ? iso(r.t) : null;
+}
+
+/** Account equity at or just before `at` (our snapshots); the starting capital if there is none. */
+async function equityAt(at: string): Promise<number | null> {
+  const r = await one<{ equity: number }>("SELECT equity FROM equity_snapshots WHERE taken_at <= $1::timestamptz ORDER BY taken_at DESC LIMIT 1", [at]);
+  return r ? Number(r.equity) : STARTING_CAPITAL;
+}
+
+/** SPY % change from `since` (ISO time) to now: our snapshot prices first, else Alpaca daily bars. Null if unknown. */
+export async function getSpyReturnPct(since: string): Promise<number | null> {
   try {
     const r = await q(
-      `SELECT (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL ORDER BY taken_at ASC LIMIT 1) AS first,
-              (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL ORDER BY taken_at DESC LIMIT 1) AS last`);
+      `SELECT (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL AND taken_at >= $1::timestamptz ORDER BY taken_at ASC LIMIT 1) AS first,
+              (SELECT spy_price FROM equity_snapshots WHERE spy_price IS NOT NULL ORDER BY taken_at DESC LIMIT 1) AS last`, [since]);
     const f = num(r[0]?.first), l = num(r[0]?.last);
     if (f && l) return (l / f - 1) * 100;
   } catch { /* fall through */ }
-  const from = new Date(new Date(start + "T00:00:00Z").getTime() - 7 * 864e5).toISOString().slice(0, 10);
+  const day = nyDate(new Date(since));
+  const from = new Date(new Date(day + "T00:00:00Z").getTime() - 7 * 864e5).toISOString().slice(0, 10);
   const bars = (await alpaca.dailyBars("SPY", from)).bars ?? [];
-  const before = bars.filter(b => b.t.slice(0, 10) < start);
-  const base = before.length ? before[before.length - 1].c : bars[0]?.o;
+  const before = bars.filter(b => b.t.slice(0, 10) < day);
+  const base = before.length ? before[before.length - 1].c : bars.find(b => b.t.slice(0, 10) >= day)?.o;
   if (!base) return null;
   const last = await alpaca.latestTrade("SPY").catch(() => bars[bars.length - 1]?.c);
   return last ? (last / base - 1) * 100 : null;

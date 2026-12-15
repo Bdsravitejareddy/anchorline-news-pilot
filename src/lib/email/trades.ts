@@ -1,7 +1,8 @@
 // Trade emails to the pilot's report recipients: order placed, order filled, position closed.
 // Written in plain English for the families and committee. Never throws: a failed trade email is recorded as a
 // problem but must not stop trading.
-import { env } from "../config";
+import { env, getRules, type RuleParams } from "../config";
+import { effectiveParams } from "../engine/util";
 import type { Run } from "../runs";
 import { sendMail } from "./send";
 
@@ -40,17 +41,26 @@ const HOW_WE_EXITED: Record<string, string> = {
   external: "The broker closed this position.",
 };
 
-/** The same explanation of the mechanism in every trade email, so a reader knows how the system behaves. */
-const HOW_IT_WORKS = [
-  "We read company news as it arrives and only act on specific, recent events, such as an analyst upgrade, a contract win, earnings or a regulatory filing.",
-  "An AI model judges each event. It gives a confidence score, and we weigh that by how much we trust the news source. Weak ideas are skipped.",
-  "We never put more than 5% of the portfolio into one stock, and we always keep at least 10% in cash.",
-  "Right after a buy, we set a stop-loss 4% below the price and a take-profit 8% above it. Losses are capped and gains are locked in.",
-  "Every trade must be sold within three trading days. If neither level is hit, we sell on the deadline at whatever the price is.",
-  "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source going forward.",
-];
+/** How the trading works, with the numbers taken from the live rules so the email can't go stale. */
+export function howItWorks(p: Pick<RuleParams, "maxPositionPct" | "minCashPct" | "stopLossPct" | "takeProfitPct" | "maxHoldTradingDays">): string[] {
+  const days = p.maxHoldTradingDays === 1 ? "one trading day" : `${p.maxHoldTradingDays} trading days`;
+  return [
+    "We read company news as it arrives and only act on specific, recent events, such as an analyst upgrade, a contract win, earnings or a regulatory filing.",
+    "An AI model judges each event. It gives a confidence score, and we weigh that by how much we trust the news source. Weak ideas are skipped.",
+    `We never put more than ${p.maxPositionPct}% of the portfolio into one stock, and we always keep at least ${p.minCashPct}% in cash.`,
+    `Right after a buy, we set a stop-loss ${p.stopLossPct}% below the price and a take-profit ${p.takeProfitPct}% above it. Losses are capped and gains are locked in.`,
+    `Every trade must be sold within ${days}. If neither level is hit, we sell on the deadline at whatever the price is.`,
+    "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source going forward.",
+  ];
+}
 
-export function tradeEmail(ev: TradeEvent): { subject: string; text: string; html: string } {
+/** The live rules, read once per email. Falls back to the defaults if the database is unreachable. */
+export async function livePolicy(): Promise<RuleParams | null> {
+  try { return effectiveParams(await getRules()); } catch { return null; }
+}
+
+export function tradeEmail(ev: TradeEvent, policy: RuleParams | null = null): { subject: string; text: string; html: string } {
+  const rules = policy ?? { maxPositionPct: 10, minCashPct: 10, stopLossPct: 4, takeProfitPct: 8, maxHoldTradingDays: 3 };
   const qty = ev.qty;
   const headline =
     ev.kind === "queued" ? `We placed an order to buy ${qty} ${ev.symbol}` :
@@ -80,7 +90,8 @@ export function tradeEmail(ev: TradeEvent): { subject: string; text: string; htm
   body.push("Hello,", "");
   body.push(...opening, "");
   body.push("Why we bought it", ev.reason, "");
-  body.push("How the trading works", ...HOW_IT_WORKS.map((s, i) => `${i + 1}. ${s}`), "");
+  const steps = howItWorks(rules);
+  body.push("How the trading works", ...steps.map((s, i) => `${i + 1}. ${s}`), "");
   body.push(`You can see every trade on the dashboard: ${app ? `${app}/trades` : "(dashboard link not configured)"}.`);
   body.push("", "Thank you for following along,", "The Anchorline Pilot");
 
@@ -94,7 +105,7 @@ export function tradeEmail(ev: TradeEvent): { subject: string; text: string; htm
     opening.map(p => `<p>${esc(p)}</p>`).join("") +
     `<h3 style="font-size:16px;margin:20px 0 6px">Why we bought it</h3><p>${esc(ev.reason)}</p>` +
     `<h3 style="font-size:16px;margin:20px 0 6px">How the trading works</h3><ol style="padding-left:20px">` +
-    HOW_IT_WORKS.map(s => `<li style="margin-bottom:6px">${esc(s)}</li>`).join("") + `</ol>` +
+    steps.map(s => `<li style="margin-bottom:6px">${esc(s)}</li>`).join("") + `</ol>` +
     `<p>You can see every trade on the dashboard: ${app ? `<a href="${esc(app)}/trades">${esc(app)}/trades</a>` : "(dashboard link not configured)"}.</p>` +
     `<p>Thank you for following along,<br>The Anchorline Pilot</p></div>`;
   return { subject, text, html };
@@ -103,7 +114,7 @@ export function tradeEmail(ev: TradeEvent): { subject: string; text: string; htm
 /** Email a trade event to the report recipients. Failures are recorded on the run, never thrown. */
 export async function notifyTrade(run: Run | null, ev: TradeEvent): Promise<void> {
   try {
-    const m = tradeEmail(ev);
+    const m = tradeEmail(ev, await livePolicy());
     await sendMail({ to: env.reportTo(), subject: m.subject, html: m.html, text: m.text,
       classification: ev.sample ? "sample" : "trade", actionTaken: `trade ${ev.kind}: ${ev.symbol}` });
   } catch (e) {

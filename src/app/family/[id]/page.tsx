@@ -77,7 +77,7 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
           {before
             ? <>The pilot starts on <b>{ymd(d?.clock.start)}</b>. Until then the system is practising — no money is being used.</>
             : o?.alphaPct != null
-              ? <>Over the same days, simply holding the S&amp;P 500 would have returned <b>{signedPct(o.spyReturnPct)}</b>. Your share returned <b className={tone(o.totalReturnPct)}>{signedPct(o.totalReturnPct)}</b>.</>
+              ? <>Since our first trade, simply holding the S&amp;P 500 would have returned <b>{signedPct(o.spyReturnPct)}</b>. Your share returned <b className={tone(o.comparePct)}>{signedPct(o.comparePct)}</b>.</>
               : <>Results are compared with simply holding the S&amp;P 500 over the same days.</>}
         </div>
       </section>
@@ -86,7 +86,7 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
         <Kpi label="Started with" value={money(start)} foot={`${f.share_pct}% of $100,000`} />
         <Kpi label="Gain / loss" value={signedMoney(gain, true)} tone={(tone(gain) as "pos" | "neg" | "") || ""} foot={o?.totalReturnPct != null ? signedPct(o.totalReturnPct) : "—"} />
         <Kpi label="Compared with the market" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
-          foot={o?.alphaPct != null ? (o.alphaPct >= 0 ? "ahead of the S&P 500" : "behind the S&P 500") : before ? "from the first trading day" : "not available yet"} />
+          foot={o?.alphaPct != null ? (o.alphaPct >= 0 ? "ahead of the S&P 500 since our first trade" : "behind the S&P 500 since our first trade") : before ? "from the first trading day" : o?.investedFrom == null ? "nothing invested yet" : "not available yet"} />
       </Kpis>
 
       <div className="cols cols-21">

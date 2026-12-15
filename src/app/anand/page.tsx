@@ -40,7 +40,7 @@ export default async function OwnerSummary() {
 
       <Kpis>
         <Kpi label="vs the market (SPY)" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
-          foot={o?.spyReturnPct != null ? `SPY ${signedPct(o.spyReturnPct)} over the same days` : "Compared from the first trading day"} />
+          foot={o?.spyReturnPct != null ? `SPY ${signedPct(o.spyReturnPct)} since our first trade` : o?.investedFrom == null ? "Nothing invested yet, so nothing to compare: the comparison starts with our first trade" : "Compared from the first trading day"} />
         <Kpi label="Completed trades" value={`${s?.closed ?? 0} / ${TARGET_TRADES}`} meter={((s?.closed ?? 0) / TARGET_TRADES) * 100}
           foot={`${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
         <Kpi label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"} foot={s?.closed ? `${s.wins} of ${s.closed} made money` : "No closed trades yet"} />

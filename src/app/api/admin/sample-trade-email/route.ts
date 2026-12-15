@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { authorized } from "@/lib/runs";
 import { env } from "@/lib/config";
-import { tradeEmail, type TradeEvent } from "@/lib/email/trades";
+import { tradeEmail, livePolicy, type TradeEvent } from "@/lib/email/trades";
 import { sendMail } from "@/lib/email/send";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   }
   if (!body?.event?.symbol) return NextResponse.json({ error: "event is required" }, { status: 400 });
   const ev: TradeEvent = { ...body.event, sample: true };
-  const m = tradeEmail(ev);
+  const m = tradeEmail(ev, await livePolicy());
   const messageId = await sendMail({ to, subject: m.subject, html: m.html, text: m.text, classification: "sample", actionTaken: `sample trade email: ${ev.symbol}` });
   return NextResponse.json({ sent: true, to, messageId });
 }

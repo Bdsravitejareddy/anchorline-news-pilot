@@ -65,7 +65,8 @@ function KpiRow({ d }: { d: Dashboard }) {
       <Kpi label="Portfolio value" value={money(o?.equity)}
         foot={o?.pnl != null ? <><Delta n={o.pnl}>{signedMoney(o.pnl)}</Delta><span>({signedPct(o.totalReturnPct)}) since start</span></> : "Broker not connected"} />
       <Kpi label="Return vs SPY" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={o?.alphaPct != null ? (tone(o.alphaPct) as "pos" | "neg" | "") : ""}
-        foot={o?.spyReturnPct != null ? <span>You {signedPct(o.totalReturnPct)} · SPY {signedPct(o.spyReturnPct)}</span> : <span>{before ? `Benchmark starts ${ymd(d.clock.start)}` : "SPY data unavailable"}</span>}
+        foot={o?.alphaPct != null ? <span>Since first trade: you {signedPct(o.comparePct)} · SPY {signedPct(o.spyReturnPct)}</span>
+          : <span>{before ? `Starts ${ymd(d.clock.start)}` : o?.investedFrom == null ? "Not invested yet — no trades placed" : "SPY data unavailable"}</span>}
         hint="Alpha: portfolio return minus SPY return over the pilot" />
       <Kpi label="Completed trades" value={<>{closed}<span className="ov-of"> / {TARGET_TRADES}</span></>} meter={(closed / TARGET_TRADES) * 100}
         foot={d.clock.phase === "after" ? "Pilot finished" : `${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
