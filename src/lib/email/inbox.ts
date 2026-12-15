@@ -67,8 +67,9 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
     const lock = await client.getMailboxLock("INBOX");
     try {
       // Only look at recent mail (this may be a personal inbox with years of unread mail).
-      const lookbackDays = Number(process.env.INBOX_LOOKBACK_DAYS || 2);
-      const since = new Date(Date.now() - lookbackDays * 86400_000);
+      // Rolling window (default: last 24 hours). IMAP SINCE only matches by date, so we also filter by exact time below.
+      const lookbackHours = Number(process.env.INBOX_LOOKBACK_HOURS || 24);
+      const since = new Date(Date.now() - lookbackHours * 3600_000);
       const found = await client.search({ seen: false, since }, { uid: true });
       const recent = Array.isArray(found) ? found : [];
       if (!recent.length) { run.note("inbox: no recent unseen mail"); return { processed, ruleChanges }; }
@@ -80,7 +81,8 @@ export async function processInbox(run: Run): Promise<{ processed: number; ruleC
         ? (await q<{ message_id: string }>("SELECT message_id FROM emails WHERE message_id = ANY($1)", [ids])).map(r => r.message_id)
         : []);
       const authorizedList = env.authorizedSenders();
-      const fresh = envs.filter(e => !known.has((e.envelope?.messageId || "").trim()));
+      const inWindow = (e: typeof envs[number]) => { const d = e.envelope?.date; return !d || new Date(d) >= since; };
+      const fresh = envs.filter(e => inWindow(e) && !known.has((e.envelope?.messageId || "").trim()));
       const isAuth = (e: typeof envs[number]) => authorizedList.includes(normAddr(e.envelope?.from?.[0]?.address));
       const uids = [...fresh.filter(isAuth), ...fresh.filter(e => !isAuth(e))].map(e => e.uid).slice(0, MAX_PER_RUN);
       run.note(`inbox: ${recent.length} recent unseen, ${uids.length} new to process`);
