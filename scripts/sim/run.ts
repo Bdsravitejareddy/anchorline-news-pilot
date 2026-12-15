@@ -148,8 +148,10 @@ async function main() {
   world.fail.geminiKeys.add("k1");          // first key out of quota → should fall back to k2
   world.fail.alpacaOrder500.add("FAIL");
   world.ai.plan = [{ symbol: "WAVE", conviction: 0.72 }, { symbol: "FAIL", conviction: 0.7 }];
+  const callsBefore = world.ai.calls.length;
   const m2 = await cron("morning", D2, "08:00");
-  check("Gemini key 1 out of quota → falls back to key 2", world.ai.calls.some(c => c.key === "k1" && c.status === 429) && world.ai.calls.some(c => c.key === "k2" && c.status === 200), "");
+  const failoverCalls = world.ai.calls.slice(callsBefore);
+  check("Gemini key 1 out of quota → work lands on key 2", failoverCalls.some(c => c.key === "k2" && c.status === 200) && !failoverCalls.some(c => c.key === "k1" && c.status === 200), `calls: ${failoverCalls.map(c => `${c.key}:${c.status}`).join(", ")}`);
   world.fail.geminiKeys.delete("k1");
   const wave = await one<{ qty: number; entry_price: number }>("SELECT qty, entry_price FROM trades WHERE symbol='WAVE'");
   const eqNow = 100000;

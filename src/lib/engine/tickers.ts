@@ -14,3 +14,19 @@ export function extractTickers(text: string): string[] {
   }
   return [...out];
 }
+
+// Upper-case words that are also tickers (or look like acronyms) and would give false matches in headlines.
+const NOT_TICKERS = new Set(
+  "AI AN AND ANY AS AT BE BIG BY CAN CARE CASH CEO CFO COO CORE CPI CTO DATA DEAL DO EPS ESG ETF EU FDA FED FOMC FOR FREE FUND GAIN GDP GO GROW HEAD HIGH HOLD IF IN IPO IS IT ITS KEY LAST LIFE LOW MORE MOVE NEW NEXT NO NOT NOW NYSE NASDAQ OF OFF ON ONE OPEN OR OUT OVER PAY PLAN PRO REAL RISE SEC SO TO TOP TWO UK UP US USA WELL WILL BEST BOOK BANK BUY SELL WITH".split(" "),
+);
+
+/** Wider matching: any bare upper-case token that is a listed US ticker (SEC universe) in the text. */
+export function extractUniverseTickers(text: string, universe: Set<string>): string[] {
+  const out = new Set<string>();
+  if (!text || !universe.size) return [];
+  for (const m of text.matchAll(/(?<![A-Za-z0-9])\$?([A-Z]{1,5})(?![A-Za-z0-9])/g)) {
+    const t = m[1];
+    if (t.length >= 2 && universe.has(t) && !NOT_TICKERS.has(t)) out.add(t);
+  }
+  return [...out];
+}

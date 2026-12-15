@@ -6,7 +6,7 @@ import { alpaca } from "../alpaca";
 import { env } from "../config";
 import type { Run } from "../runs";
 import { decodeEntities, stripHtml } from "./util";
-import { extractTickers } from "./tickers";
+import { extractTickers, extractUniverseTickers } from "./tickers";
 import { googleAlertsFromEmail, googleAlertsFromRss } from "./googleAlerts";
 import { fetch8kText, mapLimit } from "./sec8kText";
 
@@ -74,7 +74,47 @@ function fresh(iso: string | null, maxAgeHours = MAX_AGE_HOURS): boolean {
 }
 
 /** Generic RSS 2.0 parsing for newswires; tickers come from "(NYSE: XYZ)" style patterns. */
-async function rssSource(sourceKey: string, urls: string[], run: Run): Promise<NewsInput[]> {
+/** Every listed US ticker (from the SEC company list), used to tag headlines that name a stock without its exchange. */
+async function tickerUniverse(): Promise<Set<string>> {
+  try { return new Set((await cikToTicker()).values()); }
+  catch { return new Set(); }
+}
+
+// Broad market queries on Google News (free RSS). They cover thousands of companies that have no exchange tag in the headline.
+const GOOGLE_NEWS_QUERIES = [
+  '(earnings OR guidance OR "raises outlook" OR "cuts outlook" OR "beats estimates") shares stock when:1d',
+  '(contract OR partnership OR acquisition OR "agreement to acquire" OR merger) shares stock when:1d',
+  '(FDA OR "clinical trial" OR upgrade OR downgrade OR "price target" OR buyback) stock when:1d',
+];
+async function googleNews(universe: Set<string>): Promise<NewsInput[]> {
+  const out: NewsInput[] = [];
+  let failures = 0, lastError: unknown = null;
+  for (const query of GOOGLE_NEWS_QUERIES) {
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+    try {
+      const doc = parser.parse(await fetchText(url));
+      for (const it of asArray<any>(doc?.rss?.channel?.item)) {
+        const link = text(it.link).trim();
+        const full = decodeEntities(text(it.title)).trim();
+        if (!link || !full) continue;
+        const headline = full.replace(/\s+-\s+[^-]{1,60}$/, ""); // "Headline - Publisher" → "Headline"
+        const summary = stripHtml(text(it.description)).slice(0, 800);
+        const published_at = isoOrNull(text(it.pubDate));
+        if (!fresh(published_at)) continue;
+        out.push({
+          source_key: "google_news", external_id: text(it.guid) || null, url: link, headline, summary: summary || null,
+          symbols: extractUniverseTickers(`${headline} ${summary}`, universe), published_at,
+        });
+      }
+    } catch (e) {
+      failures++; lastError = e; // keep the other queries; fail only if every query failed
+    }
+  }
+  if (failures === GOOGLE_NEWS_QUERIES.length) throw lastError;
+  return out;
+}
+
+async function rssSource(sourceKey: string, urls: string[], run: Run, universe: Set<string> = new Set()): Promise<NewsInput[]> {
   const out: NewsInput[] = [];
   for (const url of urls) {
     try {
@@ -90,7 +130,8 @@ async function rssSource(sourceKey: string, urls: string[], run: Run): Promise<N
         const cleanUrl = sourceKey === "businesswire" ? link.replace(/\?feedref=.*$/, "") : link;
         out.push({
           source_key: sourceKey, external_id: text(it.guid) || null, url: cleanUrl, headline, summary: summary || null,
-          symbols: extractTickers(`${headline} ${summary}`), published_at,
+          symbols: [...new Set([...extractTickers(`${headline} ${summary}`), ...extractUniverseTickers(`${headline} ${summary}`, universe)])],
+          published_at,
         });
       }
     } catch (e) {
@@ -104,7 +145,7 @@ async function alpacaNews(): Promise<NewsInput[]> {
   const start = new Date(Date.now() - 18 * 3600_000).toISOString();
   const out: NewsInput[] = [];
   let token: string | undefined;
-  for (let page = 0; page < 3; page++) {
+  for (let page = 0; page < 6; page++) {
     const r = await alpaca.news(start, 50, token);
     for (const a of r.news || []) {
       if (!a.url || !a.headline) continue; // committee rule: we only cite news with a real, fetchable URL
@@ -220,11 +261,16 @@ export async function upsertNews(items: NewsInput[]): Promise<number> {
 }
 
 export async function ingestNews(run: Run): Promise<number> {
+  // Sources added after the schema was first applied: make sure their row exists (the schema is not re-run on existing databases).
+  await q("INSERT INTO sources (key, name, kind, trust) VALUES ('google_news','Google News (broad market queries)','newswire',0.5) ON CONFLICT (key) DO NOTHING")
+    .catch(() => {});
+  const universe = await tickerUniverse();
   const sources: [string, () => Promise<NewsInput[]>][] = [
     ["alpaca_news", alpacaNews],
     ["sec_8k", sec8k],
-    ["prnewswire", () => rssSource("prnewswire", PRNEWSWIRE_FEEDS, run)],
-    ["businesswire", () => rssSource("businesswire", BUSINESSWIRE_FEEDS, run)],
+    ["prnewswire", () => rssSource("prnewswire", PRNEWSWIRE_FEEDS, run, universe)],
+    ["businesswire", () => rssSource("businesswire", BUSINESSWIRE_FEEDS, run, universe)],
+    ["google_news", () => googleNews(universe)],
     ["fed", fed],
     ["google_alerts", async () => [...await googleAlertsFromEmail(), ...await googleAlertsFromRss(fetchText)]],
   ];

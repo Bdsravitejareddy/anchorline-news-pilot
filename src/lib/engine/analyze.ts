@@ -1,7 +1,8 @@
 // LLM analysis: one Gemini call per trading run over the freshest unanalysed news.
 // The model only PROPOSES candidates; every hard rule is enforced afterwards in risk.ts.
 import { q } from "../db";
-import { askJson } from "../gemini";
+import { askJson, keyCount } from "../gemini";
+import { mapLimit } from "./sec8kText";
 import { env, nyDate, type Rules } from "../config";
 import type { Run } from "../runs";
 import { clamp, dateStr, effectiveParams, num, tradingDaysLeft } from "./util";
@@ -31,10 +32,11 @@ export type Analysis = {
   sources: Map<string, SourceRow>;
 };
 
-const MAX_ITEMS = 80;
+const MAX_ITEMS = 240;            // unanalysed items read per run (was 80)
+const BATCH_SIZE = 60;            // items per Gemini call; calls run in parallel, one per API key
 const SUMMARY_CHARS = 280;
 const SEC8K_SUMMARY_CHARS = 1700; // 8-K item list + opening of the press release (see sec8kText.ts)
-const PER_SOURCE_CAP = 35;
+const PER_SOURCE_CAP = 80;
 const PILOT_TARGET_TRADES = 20;
 
 const SYSTEM = `You are the event-driven equity analyst for Anchorline Capital's news-driven paper-trading pilot.
@@ -125,7 +127,7 @@ export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: bool
   };
   const spy = reactions.get("SPY");
 
-  const fmtNews = news.map(n => {
+  const fmtNewsOf = (items: NewsRow[]) => items.map(n => {
     const pub = n.published_at ? new Date(n.published_at).toISOString().slice(0, 16).replace("T", " ") + "Z" : "unknown";
     const sum = (n.summary || "").slice(0, n.source_key === "sec_8k" ? SEC8K_SUMMARY_CHARS : SUMMARY_CHARS);
     return `[${n.id}] (${n.source_key}, ${pub}) ${n.symbols.length ? n.symbols.join(",") : "-"} | ${n.headline}${sum ? ` — ${sum}` : ""}${mkt(n.symbols)}`;
@@ -135,7 +137,7 @@ export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: bool
     ? rules.extra_instructions.map((s, i) => `${i + 1}. ${s}`).join("\n")
     : "(none)";
 
-  const prompt = `Today (New York): ${nyDate()}.
+  const promptFor = (chunk: NewsRow[]) => `Today (New York): ${nyDate()}.
 Session: ${marketOpen ? "market OPEN — market orders fill now" : "PRE-OPEN — market orders fill at today's open"}.
 Market: ${spy ? formatReaction(spy, marketOpen) : "SPY data unavailable"}.
 
@@ -166,36 +168,65 @@ The target matters, but never lower your quality bar to hit it: only propose tra
 ${lessons.length ? lessons.map(l => `- ${l.symbol} (alpha ${l.alpha_pct?.toFixed(2) ?? "?"}%): ${l.lesson}`).join("\n") : "(none yet)"}
 
 ## News batch (format: [id] (source, published UTC) symbols | headline — summary {mkt: price reaction so far})
-${fmtNews}
+${fmtNewsOf(chunk)}
 
 Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best first.`;
 
   type Raw = { candidates?: unknown[]; macro_note?: unknown; no_trade_reason?: unknown };
-  const raw = await askJson<Raw>({ purpose: "analysis", runId: run.id, system: SYSTEM, prompt, temperature: 0.2 });
 
-  // Only mark as analysed once the model actually saw them (a failed call leaves them for the next run).
-  // (A preview leaves them unanalysed so the real run still sees them.)
-  if (!opts.preview) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [news.map(n => n.id)]);
+  // Split the batch and read the chunks in parallel: one Gemini call per API key at a time.
+  const chunks: NewsRow[][] = [];
+  for (let i = 0; i < news.length; i += BATCH_SIZE) chunks.push(news.slice(i, i + BATCH_SIZE));
+  const results = await mapLimit(chunks, keyCount(), async chunk => {
+    try {
+      const raw = await askJson<Raw>({ purpose: "analysis", runId: run.id, system: SYSTEM, prompt: promptFor(chunk), temperature: 0.2 });
+      // Only mark as analysed once the model actually saw them (a failed call leaves them for the next run).
+      // (A preview leaves them unanalysed so the real run still sees them.)
+      if (!opts.preview) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [chunk.map(n => n.id)]);
+      return { ok: true as const, raw };
+    } catch (error) {
+      return { ok: false as const, error };
+    }
+  });
+  const failed = results.filter((r): r is { ok: false; error: unknown } => !r.ok);
+  if (failed.length === results.length) throw failed[0].error; // nothing read: fail the run as before
+  if (failed.length) run.problem(`analysis (${failed.length} of ${results.length} batches)`, failed[0].error);
 
-  const candidates: Candidate[] = [];
-  for (const c of Array.isArray(raw?.candidates) ? raw.candidates : []) {
-    const o = (c || {}) as Record<string, unknown>;
-    const symbol = String(o.symbol ?? "").trim().toUpperCase().replace(/^\$/, "");
-    if (!symbol) continue;
-    candidates.push({
-      symbol,
-      news_ids: (Array.isArray(o.news_ids) ? o.news_ids : []).map(x => num(x)).filter((x): x is number => x !== null).map(Math.trunc),
-      catalyst: String(o.catalyst ?? "").slice(0, 400),
-      thesis: String(o.thesis ?? "").slice(0, 1200),
-      conviction: clamp(num(o.conviction) ?? 0, 0, 1),
-      expected_move_pct: num(o.expected_move_pct) ?? 0,
-      horizon_days: num(o.horizon_days) ?? 1,
-      risks: String(o.risks ?? "").slice(0, 600),
-      sector: String(o.sector ?? "").slice(0, 80),
-    });
+  // Merge the batches: one candidate per symbol (highest conviction wins; news ids from all its batches).
+  const bySymbol = new Map<string, Candidate>();
+  let macroNote: string | null = null;
+  let modelNoTrade: string | null = null;
+  for (const r of results) {
+    if (!r.ok) continue;
+    const raw = r.raw;
+    if (!macroNote && raw?.macro_note) macroNote = String(raw.macro_note);
+    if (!modelNoTrade && raw?.no_trade_reason) modelNoTrade = String(raw.no_trade_reason);
+    for (const c of Array.isArray(raw?.candidates) ? raw.candidates : []) {
+      const o = (c || {}) as Record<string, unknown>;
+      const symbol = String(o.symbol ?? "").trim().toUpperCase().replace(/^\$/, "");
+      if (!symbol) continue;
+      const cand: Candidate = {
+        symbol,
+        news_ids: (Array.isArray(o.news_ids) ? o.news_ids : []).map(x => num(x)).filter((x): x is number => x !== null).map(Math.trunc),
+        catalyst: String(o.catalyst ?? "").slice(0, 400),
+        thesis: String(o.thesis ?? "").slice(0, 1200),
+        conviction: clamp(num(o.conviction) ?? 0, 0, 1),
+        expected_move_pct: num(o.expected_move_pct) ?? 0,
+        horizon_days: num(o.horizon_days) ?? 1,
+        risks: String(o.risks ?? "").slice(0, 600),
+        sector: String(o.sector ?? "").slice(0, 80),
+      };
+      const prev = bySymbol.get(symbol);
+      if (!prev) bySymbol.set(symbol, cand);
+      else {
+        const keep = cand.conviction > prev.conviction ? cand : prev;
+        keep.news_ids = [...new Set([...prev.news_ids, ...cand.news_ids])];
+        bySymbol.set(symbol, keep);
+      }
+    }
   }
-  const macroNote = raw?.macro_note ? String(raw.macro_note) : null;
-  const noTradeReason = raw?.no_trade_reason ? String(raw.no_trade_reason) : candidates.length ? null : "Model found no qualifying catalyst.";
-  run.note(`analysis: ${news.length} news items → ${candidates.length} candidates`, { macroNote, noTradeReason });
+  const candidates = [...bySymbol.values()].sort((a, b) => b.conviction - a.conviction);
+  const noTradeReason = modelNoTrade && !candidates.length ? modelNoTrade : candidates.length ? null : "Model found no qualifying catalyst.";
+  run.note(`analysis: ${news.length} news items in ${chunks.length} batch(es) → ${candidates.length} candidates`, { macroNote, noTradeReason });
   return { batch, candidates, macroNote, noTradeReason, sources };
 }

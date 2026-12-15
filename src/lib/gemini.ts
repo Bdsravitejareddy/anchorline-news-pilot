@@ -9,11 +9,18 @@ function ai(key: string) {
   if (!clients.has(key)) clients.set(key, new GoogleGenAI({ apiKey: key }));
   return clients.get(key)!;
 }
+/** How many keys we can use in parallel (each parallel call starts on the next key, round-robin). */
+export const keyCount = () => Math.max(1, keys().length);
+let nextKey = 0;
+
 async function generate(params: Parameters<GoogleGenAI["models"]["generateContent"]>[0]) {
   const ks = keys();
   if (!ks.length) throw new Error("GEMINI_API_KEY not set");
+  // Round-robin start so parallel calls spread over all keys; on a quota error we try the others.
+  const start = nextKey++ % ks.length;
+  const order = [...ks.slice(start), ...ks.slice(0, start)];
   let last: unknown;
-  for (const k of ks) {
+  for (const k of order) {
     try { return await ai(k).models.generateContent(params); }
     catch (e) {
       last = e;
