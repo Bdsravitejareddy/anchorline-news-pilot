@@ -224,6 +224,7 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
     }
 
     // ---- authenticated investment head
+    run.note(`inbox: email from investment head ${m.from}`, { subject: m.subject });
     const rules = await getRules();
     const held = await heldSymbols();
     let cls: ClassifyResult;
