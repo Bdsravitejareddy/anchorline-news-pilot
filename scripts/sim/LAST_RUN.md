@@ -16,8 +16,8 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Vague instruction gets a clarifying question, no rule change | Re: Anchorline: be a bit more careful |
 | ✅ | Question gets an answer | Re: How are we doing? |
 | ✅ | Personal newsletter: sender, subject and body are not stored or shown | stored rows with its content: 0; logged as 'ignored' |
-| ✅ | Gemini key 1 out of quota → falls back to key 2 |  |
-| ✅ | WAVE bought within the new 5% cap | 53 sh ≈ $3233 |
+| ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k2:200 |
+| ✅ | WAVE bought within the new 5% cap | 59 sh ≈ $3599 |
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
@@ -27,9 +27,9 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | HLTH sold by its 3-trading-day deadline | {"status":"closed","exit_reason":"deadline","entry_at":"2027-01-11T14:30:00.000Z","exit_at":"2027-01-13T19:30:00.000Z"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
-| ✅ | No position above 10% of the $100k book | largest ≈ 3.39% |
-| ✅ | Cash never went negative | final cash $100314.66 |
-| ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45, alerted=true |
+| ✅ | No position above 10% of the $100k book | largest ≈ 3.77% |
+| ✅ | Cash never went negative | final cash $100350.25 |
+| ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
 | ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | No calls escaped to the real internet |  |
@@ -38,13 +38,13 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 
 | Symbol | Qty | Entry | Status | Exit reason | P&L |
 |---|---|---|---|---|---|
-| NOVA | 66 | 51 | closed | take_profit | 269.28 |
-| HLTH | 39 | 73 | closed | deadline | 53.82 |
-| ORBT | 76 | 41 | closed | stop_loss | -130.72 |
-| WAVE | 53 | 61 | closed | deadline | 91.69 |
-| LATE | 133 | 25.5 | closed | pilot_end | 30.59 |
+| NOVA | 74 | 51 | closed | take_profit | 301.92 |
+| HLTH | 43 | 73 | closed | deadline | 59.34 |
+| ORBT | 85 | 41 | closed | stop_loss | -146.2 |
+| WAVE | 59 | 61 | closed | deadline | 102.07 |
+| LATE | 144 | 25.5 | closed | pilot_end | 33.12 |
 
-Total realised P&L: $314.66; final simulated cash $100314.66.
+Total realised P&L: $350.25; final simulated cash $100350.25.
 
 ## Problems the system logged (as the operator sees them on /health)
 
