@@ -4,7 +4,16 @@ import { alpaca, type Order } from "../alpaca";
 import { getRules, nyDate } from "../config";
 import type { Run } from "../runs";
 import { learn } from "./learn";
-import { notifyTrade } from "../email/trades";
+import { newsFor, notifyTrade } from "../email/trades";
+
+/** The structured reasoning stored on a trade, for its emails. */
+async function reasoning(t: TradeRow) {
+  return {
+    catalyst: t.catalyst, thesis: t.thesis ?? null, conviction: t.conviction, sourceKey: t.source_key,
+    sourceTrust: t.source_trust, expectedMovePct: t.expected_move_pct ?? null, horizonDays: t.horizon_days ?? null,
+    news: await newsFor(t.news_ids ?? []).catch(() => []), reason: t.reason,
+  };
+}
 import { addDays, DEAD_ORDER_STATUSES, effectiveParams, num, round2, type TradeRow } from "./util";
 
 export type ReconcileResult = { opened: string[]; closed: string[]; cancelled: string[] };
@@ -49,7 +58,8 @@ async function closeTrade(run: Run, t: TradeRow, exitPrice: number, exitAt: stri
   if (!row) return false;
   run.note(`reconcile: closed ${t.symbol} (${exitReason}) ret ${ret.toFixed(2)}% alpha ${alpha.toFixed(2)}%`);
   await notifyTrade(run, { kind: "closed", symbol: t.symbol, qty: Number(t.qty), price: exitPrice, entryPrice: entry,
-    reason: t.reason, exitReason, pnl, returnPct: ret });
+    entryAt: t.entry_at, exitAt, stop: t.stop_price, takeProfit: t.take_profit_price, deadline: t.deadline_date,
+    exitReason, pnl, returnPct: ret, ...(await reasoning(t)) });
   await learn(run, row).catch(e => run.note(`learn failed for trade ${t.id}`, String(e)));
   return true;
 }
@@ -106,7 +116,7 @@ export async function reconcile(run: Run): Promise<ReconcileResult> {
           res.opened.push(t.symbol);
           run.note(`reconcile: ${t.symbol} entry filled ${filledQty} @ ${entry.filled_avg_price}`);
           await notifyTrade(run, { kind: "filled", symbol: t.symbol, qty: filledQty, price: Number(entry.filled_avg_price),
-            stop: t.stop_price, takeProfit: t.take_profit_price, deadline: t.deadline_date, reason: t.reason });
+            entryAt: t.entry_at, stop: t.stop_price, takeProfit: t.take_profit_price, deadline: t.deadline_date, ...(await reasoning(t)) });
           if (entry.order_class !== "bracket") t = await protect(run, t, Number(entry.filled_avg_price), filledQty);
         } else if (DEAD_ORDER_STATUSES.has(entry.status)) {
           await q("UPDATE trades SET status = 'cancelled', exit_reason = $2 WHERE id = $1 AND status = 'pending'", [t.id, `entry_${entry.status}`]);

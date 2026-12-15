@@ -127,6 +127,7 @@ export type TradeRow = {
   pnl: number | null; return_pct: number | null; spy_return_pct: number | null; alpha_pct: number | null; lesson: string | null;
   run_id: number | null; created_at: string;
   protect_order_id?: string | null; // OCO stop/take-profit placed after a pre-open entry fills
+  thesis?: string | null; expected_move_pct?: number | null; horizon_days?: number | null;
 };
 
 /** Postgres DATE may come back as a Date or string depending on driver; normalise to YYYY-MM-DD. */

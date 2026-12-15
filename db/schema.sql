@@ -143,6 +143,10 @@ ALTER TABLE decisions ADD COLUMN IF NOT EXISTS learned_trust REAL;
 ALTER TABLE decisions ADD COLUMN IF NOT EXISTS manual_weight REAL;
 -- Pre-open entries are plain market buys; their stop/take-profit (an OCO sell) is placed from the actual fill price.
 ALTER TABLE trades ADD COLUMN IF NOT EXISTS protect_order_id TEXT;
+-- The reasoning behind a trade, kept as fields so the trade email can explain it properly.
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS thesis TEXT;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS expected_move_pct REAL;
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS horizon_days INT;
 -- Incidents: every error explained in plain language (what happened, root cause, next steps); see src/lib/incidents.ts.
 CREATE TABLE IF NOT EXISTS incidents (
   id SERIAL PRIMARY KEY,

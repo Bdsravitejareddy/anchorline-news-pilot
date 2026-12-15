@@ -87,12 +87,18 @@ export async function executeBuys(run: Run, rules: Rules, accepted: Accepted[]):
         : await alpaca.bracketBuy({ symbol: a.symbol, qty: a.qty, stop, takeProfit: tp, clientOrderId });
       await q(
         `INSERT INTO trades (symbol, status, qty, entry_order_id, deadline_date, stop_price, take_profit_price, catalyst, reason,
-           news_ids, source_key, conviction, source_trust, run_id)
-         VALUES ($1,'pending',$2,$3,$4::date,$5,$6,$7,$8,$9::int[],$10,$11,$12,$13)`,
-        [a.symbol, a.qty, order.id, deadline, stop, tp, a.catalyst, reason, a.news_ids, a.sourceKey, a.conviction, a.sourceTrust, run.id],
+           news_ids, source_key, conviction, source_trust, run_id, thesis, expected_move_pct, horizon_days)
+         VALUES ($1,'pending',$2,$3,$4::date,$5,$6,$7,$8,$9::int[],$10,$11,$12,$13,$14,$15,$16)`,
+        [a.symbol, a.qty, order.id, deadline, stop, tp, a.catalyst, reason, a.news_ids, a.sourceKey, a.conviction, a.sourceTrust, run.id,
+         a.thesis, a.expected_move_pct, a.horizon_days],
       );
       await recordDecision({ ...base, action: "buy", skipReason: null });
-      await notifyTrade(run, { kind: "queued", symbol: a.symbol, qty: a.qty, price: a.price, stop, takeProfit: tp, deadline, reason });
+      await notifyTrade(run, {
+        kind: "queued", symbol: a.symbol, qty: a.qty, price: a.price, stop, takeProfit: tp, deadline, reason,
+        catalyst: a.catalyst, thesis: a.thesis, conviction: a.conviction, sourceKey: a.sourceKey, sourceTrust: a.sourceTrust,
+        expectedMovePct: a.expected_move_pct, horizonDays: a.horizon_days, portfolioPct: (100 * a.qty * a.price) / a.equity,
+        news: a.cited.map(n => ({ headline: n.headline, url: n.url, sourceKey: n.source_key })),
+      });
       res.bought.push({ symbol: a.symbol, qty: a.qty, reason });
       run.note(`execute: ${win.preOpen ? "pre-open market buy (stop/take-profit set after the fill)" : "bracket buy"} ${a.qty} ${a.symbol}`, { orderId: order.id, stop, tp, deadline });
     } catch (e) {

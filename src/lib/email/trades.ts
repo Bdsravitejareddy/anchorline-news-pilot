@@ -1,10 +1,12 @@
 // Trade emails to the pilot's report recipients: order placed, order filled, position closed.
-// Written in plain English for the families and committee. Never throws: a failed trade email is recorded as a
-// problem but must not stop trading.
+// Written for the families and committee: what we bought, why, how it ended. Never throws: a failed trade email is
+// recorded as a problem but must not stop trading.
 import { env, getRules, type RuleParams } from "../config";
 import { effectiveParams } from "../engine/util";
 import type { Run } from "../runs";
 import { sendMail } from "./send";
+
+export type NewsRef = { headline: string; url: string; sourceKey: string };
 
 export type TradeEvent = {
   kind: "queued" | "filled" | "closed";
@@ -17,46 +19,138 @@ export type TradeEvent = {
   takeProfit?: number | null;
   /** YYYY-MM-DD, the last day the position may be held. */
   deadline?: string | null;
-  /** The plain-English reason we bought (from writeReason). */
-  reason: string;
+  entryAt?: string | null;
+  exitAt?: string | null;
+  /** Why we bought: the event, our view, and how sure we were. */
+  catalyst?: string | null;
+  thesis?: string | null;
+  conviction?: number | null;
+  sourceKey?: string | null;
+  sourceTrust?: number | null;
+  expectedMovePct?: number | null;
+  horizonDays?: number | null;
+  portfolioPct?: number | null;
+  news?: NewsRef[];
+  /** The plain-English reason stored on the trade; used when the structured fields are missing. */
+  reason?: string | null;
   exitReason?: string | null;
   pnl?: number | null;
   returnPct?: number | null;
   /** Set for sample / test emails so they can't be mistaken for real trades. */
   sample?: boolean;
+  /** Rule-based trades (the price-only test) have no AI conviction; say so instead of showing a number. */
+  ruleBased?: boolean;
 };
+
+const SOURCE_NAMES: Record<string, string> = {
+  alpaca_news: "Benzinga (via Alpaca)", sec_8k: "an SEC 8-K filing", businesswire: "Business Wire", prnewswire: "PR Newswire",
+  globenewswire: "GlobeNewswire", fed: "the Federal Reserve", google_alerts: "a news alert",
+};
+const sourceName = (k: string | null | undefined) => (k ? SOURCE_NAMES[k] ?? k : "a news source");
 
 const money = (n: number | null | undefined) => (n == null || !Number.isFinite(Number(n)) ? "an unknown price" : `$${Number(n).toFixed(2)}`);
+const pct = (n: number) => `${Math.abs(n).toFixed(1)}%`;
 const plainDate = (d: string | null | undefined) =>
   d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "the deadline";
-
-const HOW_WE_EXITED: Record<string, string> = {
-  take_profit: "The price reached our profit target, so we took the gain.",
-  stop_loss: "The price fell to our safety level, so we sold to limit the loss.",
-  deadline: "We hold each trade for at most three trading days, so we sold as planned.",
-  rule_change: "The rules for the pilot changed, so we closed this position.",
-  position_cap: "The position had grown above our per-stock limit, so we closed it.",
-  pilot_end: "The pilot period ended, so we closed every open position.",
-  manual: "We closed this position by hand.",
-  external: "The broker closed this position.",
+/** Trading days held (weekdays after the entry day up to the exit day; market holidays are not excluded). */
+const dayCount = (a: string | null | undefined, b: string | null | undefined) => {
+  if (!a || !b) return null;
+  const start = new Date(a), end = new Date(b);
+  let n = 0;
+  for (let d = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + 1)); d <= end; d = new Date(d.getTime() + 864e5)) {
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
 };
+const trust = (t: number | null | undefined) =>
+  t == null ? "" : t >= 0.7 ? "a strong track record" : t >= 0.55 ? "a reasonable track record" : "a limited track record";
+const confidence = (c: number | null | undefined) =>
+  c == null ? "" : c >= 0.75 ? "high" : c >= 0.6 ? "moderate" : "modest";
 
 /** How the trading works, with the numbers taken from the live rules so the email can't go stale. */
 export function howItWorks(p: Pick<RuleParams, "maxPositionPct" | "minCashPct" | "stopLossPct" | "takeProfitPct" | "maxHoldTradingDays">): string[] {
   const days = p.maxHoldTradingDays === 1 ? "one trading day" : `${p.maxHoldTradingDays} trading days`;
   return [
-    "We read company news as it arrives and only act on specific, recent events, such as an analyst upgrade, a contract win, earnings or a regulatory filing.",
-    "An AI model judges each event. It gives a confidence score, and we weigh that by how much we trust the news source. Weak ideas are skipped.",
+    "We read company news as it arrives and only act on specific, recent events: an analyst upgrade, a contract win, earnings, or a regulatory filing.",
+    "An AI model judges each event and gives a confidence score. We weigh that by how much we trust the news source, and skip weak ideas.",
     `We never put more than ${p.maxPositionPct}% of the portfolio into one stock, and we always keep at least ${p.minCashPct}% in cash.`,
-    `Right after a buy, we set a stop-loss ${p.stopLossPct}% below the price and a take-profit ${p.takeProfitPct}% above it. Losses are capped and gains are locked in.`,
-    `Every trade must be sold within ${days}. If neither level is hit, we sell on the deadline at whatever the price is.`,
-    "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source going forward.",
+    `Right after a buy we set a stop-loss ${p.stopLossPct}% below the price and a take-profit ${p.takeProfitPct}% above it. A loss is capped and a gain is locked in.`,
+    `Every trade is sold within ${days}. If neither level is hit, we sell on the deadline at whatever the price is.`,
+    "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source next time.",
   ];
 }
 
-/** The live rules, read once per email. Falls back to the defaults if the database is unreachable. */
+/** The live rules, read once per email. Null if the database can't be reached. */
 export async function livePolicy(): Promise<RuleParams | null> {
   try { return effectiveParams(await getRules()); } catch { return null; }
+}
+
+/** Headlines and links for the news items a trade cited. */
+export async function newsFor(ids: number[]): Promise<NewsRef[]> {
+  if (!ids?.length) return [];
+  const { q } = await import("../db");
+  const rows = await q<{ headline: string; url: string; source_key: string }>(
+    "SELECT headline, url, source_key FROM news_items WHERE id = ANY($1::int[]) ORDER BY published_at DESC NULLS LAST", [ids]);
+  return rows.map(r => ({ headline: r.headline, url: r.url, sourceKey: r.source_key }));
+}
+
+/** The "why we bought" lines, in order. Plain sentences, no formulas. */
+export function rationale(ev: TradeEvent): string[] {
+  const out: string[] = [];
+  const n = ev.news?.[0];
+  if (n) out.push(`${sourceName(n.sourceKey)} reported: "${n.headline}" (${n.url}).`);
+  if (ev.catalyst) out.push(ev.catalyst.trim());
+  if (ev.thesis) out.push(`What we expected: ${ev.thesis.trim()}`);
+  if (ev.ruleBased) {
+    out.push("Confidence: none. This is a fixed rule, not an AI judgement.");
+  } else if (ev.conviction != null) {
+    const t = trust(ev.sourceTrust);
+    const exp = ev.expectedMovePct != null ? ` We expected a move of about +${Number(ev.expectedMovePct).toFixed(1)}%${ev.horizonDays ? ` within ${ev.horizonDays} trading day${ev.horizonDays === 1 ? "" : "s"}` : ""}.` : "";
+    out.push(`Our confidence was ${confidence(ev.conviction)} (${Number(ev.conviction).toFixed(2)} out of 1, our estimate of the chance it beats the S&P 500)${t ? `, and ${ev.sourceKey ? sourceName(ev.sourceKey) : "the source"} has ${t}` : ""}.${exp}`);
+  }
+  if (!out.length && ev.reason) out.push(ev.reason.trim());
+  return out;
+}
+
+/** How a closed trade ended, with the actual levels. */
+export function howItEnded(ev: TradeEvent): string[] {
+  const entry = Number(ev.entryPrice), exit = Number(ev.price);
+  const change = entry ? ((exit / entry) - 1) * 100 : null;
+  const held = dayCount(ev.entryAt, ev.exitAt);
+  const heldText = held == null ? "" : ` We held it for ${held === 0 ? "less than a day" : `${held} day${held === 1 ? "" : "s"}`}.`;
+  const result = ev.pnl != null
+    ? `${Number(ev.pnl) >= 0 ? "a gain" : "a loss"} of ${money(Math.abs(Number(ev.pnl)))}${change != null ? ` (${change >= 0 ? "+" : "-"}${pct(change)})` : ""}`
+    : "";
+  const lines: string[] = [];
+  switch (ev.exitReason) {
+    case "stop_loss": {
+      const stop = Number(ev.stop);
+      lines.push(exit < stop
+        ? `The stock fell through our stop-loss of ${money(ev.stop)}. It opened below that level, so our sell order filled at ${money(ev.price)}, worse than the stop.`
+        : `The stock fell to our stop-loss of ${money(ev.stop)}, and we sold there to limit the loss.`);
+      break;
+    }
+    case "take_profit":
+      lines.push(`The stock reached our take-profit of ${money(ev.takeProfit)}, so we sold and locked in the gain.`);
+      break;
+    case "deadline":
+      lines.push(`We reached the sell-by date (${plainDate(ev.deadline)}) without hitting either level, so we sold at the market.`);
+      break;
+    case "rule_change":
+      lines.push("The rules for the pilot changed, so we closed this position.");
+      break;
+    case "position_cap":
+      lines.push("The position had grown above our per-stock limit, so we closed it.");
+      break;
+    case "pilot_end":
+      lines.push("The pilot period ended, so we closed every open position.");
+      break;
+    default:
+      lines.push("We closed this position.");
+  }
+  lines.push(`Result: ${result || "not available"}.${heldText}`);
+  return lines;
 }
 
 export function tradeEmail(ev: TradeEvent, policy: RuleParams | null = null): { subject: string; text: string; html: string } {
@@ -67,48 +161,55 @@ export function tradeEmail(ev: TradeEvent, policy: RuleParams | null = null): { 
     ev.kind === "filled" ? `We bought ${qty} ${ev.symbol} at ${money(ev.price)}` :
     `We sold ${qty} ${ev.symbol} at ${money(ev.price)}`;
 
-  const opening: string[] = [];
+  const lead: string[] = [];
   if (ev.kind === "queued") {
-    opening.push(`The order is with the broker. It will fill at the market open, and as soon as it does we'll set the stop-loss and take-profit.`);
+    lead.push(`Our order to buy ${qty} ${ev.symbol} is with the broker. It fills at the market open, and we'll set the stop-loss and take-profit as soon as it does.`);
   }
   if (ev.kind === "filled") {
-    opening.push(`The order filled at ${money(ev.price)}. Our safety levels are now in place: we sell automatically if the price falls to ${money(ev.stop)}, or if it reaches ${money(ev.takeProfit)}. We have to sell by ${plainDate(ev.deadline)} at the latest.`);
+    lead.push(`The order filled at ${money(ev.price)}. The stop-loss (${money(ev.stop)}) and take-profit (${money(ev.takeProfit)}) are now live, and the position must be sold by ${plainDate(ev.deadline)}.`);
   }
   if (ev.kind === "closed") {
-    const pnl = Number(ev.pnl ?? 0);
-    const ret = ev.returnPct != null ? `${Math.abs(Number(ev.returnPct)).toFixed(2)}%` : "";
-    const result = pnl >= 0
-      ? `a gain of $${pnl.toFixed(2)}${ret ? ` (+${ret})` : ""}`
-      : `a loss of $${Math.abs(pnl).toFixed(2)}${ret ? ` (-${ret})` : ""}`;
-    opening.push(`We closed the position with ${result}. We had bought at ${money(ev.entryPrice)}.`);
-    opening.push(HOW_WE_EXITED[ev.exitReason ?? ""] ?? "We closed the position.");
+    lead.push(`We sold our ${qty} ${ev.symbol} at ${money(ev.price)}. We had bought at ${money(ev.entryPrice)}.`);
   }
 
-  const app = env.appUrl();
-  const body: string[] = [];
-  if (ev.sample) body.push("This is a SAMPLE built from historical prices. It is not a real trade, and no money was used.", "");
-  body.push("Hello,", "");
-  body.push(...opening, "");
-  body.push("Why we bought it", ev.reason, "");
+  const plan = ev.kind === "closed" ? [] : [
+    `Buy ${qty} shares${ev.portfolioPct != null ? `, about ${Number(ev.portfolioPct).toFixed(1)}% of the portfolio` : ""}.`,
+    `Stop-loss at ${money(ev.stop)}, take-profit at ${money(ev.takeProfit)}.`,
+    `Sell by ${plainDate(ev.deadline)} at the latest.`,
+  ];
+  const why = rationale(ev);
   const steps = howItWorks(rules);
-  body.push("How the trading works", ...steps.map((s, i) => `${i + 1}. ${s}`), "");
-  body.push(`You can see every trade on the dashboard: ${app ? `${app}/trades` : "(dashboard link not configured)"}.`);
-  body.push("", "Thank you for following along,", "The Anchorline Pilot");
+  const app = env.appUrl();
+  const dashboard = app ? `${app}/trades` : "";
 
-  const subject = `${ev.sample ? "[SAMPLE] " : ""}${headline}`;
-  const text = body.join("\n");
+  const sections: { title: string; lines: string[] }[] = [];
+  if (ev.kind === "closed") sections.push({ title: "How it ended", lines: howItEnded(ev) });
+  sections.push({ title: "Why we bought it", lines: why });
+  if (plan.length) sections.push({ title: "The plan", lines: plan });
+  sections.push({ title: "How the trading works", lines: steps.map((s, i) => `${i + 1}. ${s}`) });
+
+  const text = [
+    ...(ev.sample ? ["SAMPLE: built from historical prices. Not a real trade; no money was used.", ""] : []),
+    "Hello,", "", ...lead, "",
+    ...sections.flatMap(s => [s.title, ...s.lines.map(l => (l.match(/^\d+\./) ? l : `- ${l}`)), ""]),
+    dashboard ? `Every trade is on the dashboard: ${dashboard}` : "",
+    "", "Thank you for following along,", "The Anchorline Pilot",
+  ].filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
+
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1f2937;max-width:620px">` +
-    (ev.sample ? `<p style="background:#fef3c7;padding:8px 10px;border-radius:6px;margin:0 0 16px">This is a SAMPLE built from historical prices. It is not a real trade, and no money was used.</p>` : "") +
-    `<p>Hello,</p>` +
-    opening.map(p => `<p>${esc(p)}</p>`).join("") +
-    `<h3 style="font-size:16px;margin:20px 0 6px">Why we bought it</h3><p>${esc(ev.reason)}</p>` +
-    `<h3 style="font-size:16px;margin:20px 0 6px">How the trading works</h3><ol style="padding-left:20px">` +
-    steps.map(s => `<li style="margin-bottom:6px">${esc(s)}</li>`).join("") + `</ol>` +
-    `<p>You can see every trade on the dashboard: ${app ? `<a href="${esc(app)}/trades">${esc(app)}/trades</a>` : "(dashboard link not configured)"}.</p>` +
+    (ev.sample ? `<p style="background:#fef3c7;padding:8px 10px;border-radius:6px;margin:0 0 16px">SAMPLE: built from historical prices. Not a real trade; no money was used.</p>` : "") +
+    `<p>Hello,</p>` + lead.map(p => `<p>${esc(p)}</p>`).join("") +
+    sections.map(s => {
+      const numbered = s.title === "How the trading works";
+      const items = s.lines.map(l => numbered ? `<li style="margin-bottom:6px">${esc(l.replace(/^\d+\.\s*/, ""))}</li>` : `<li style="margin-bottom:6px">${esc(l)}</li>`).join("");
+      return `<h3 style="font-size:16px;margin:20px 0 6px">${esc(s.title)}</h3><ul style="padding-left:20px;margin:0">${items}</ul>`;
+    }).join("") +
+    (dashboard ? `<p style="margin-top:20px">Every trade is on the dashboard: <a href="${esc(dashboard)}">${esc(dashboard)}</a></p>` : "") +
     `<p>Thank you for following along,<br>The Anchorline Pilot</p></div>`;
-  return { subject, text, html };
+
+  return { subject: `${ev.sample ? "[SAMPLE] " : ""}${headline}`, text, html };
 }
 
 /** Email a trade event to the report recipients. Failures are recorded on the run, never thrown. */
