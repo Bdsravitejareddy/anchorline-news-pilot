@@ -9,6 +9,7 @@ export const DEFAULT_PARAMS: RuleParams = {
   maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.45,
   maxNewTradesPerRun: 4, allowShort: false, minPrice: 5, blockedSymbols: [], blockedSectors: [],
   tradingPaused: false,
+  dailyLossPct: 2, maxDrawdownPct: 8, cooldownDays: 7, minAdvUsd: 5_000_000, maxAtrPct: 5, minSourceWinRate: 0.25,
 };
 
 export function effectiveParams(rules: Rules): RuleParams {

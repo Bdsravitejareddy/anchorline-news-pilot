@@ -1,5 +1,5 @@
 // Deterministic risk gate + sizing. Nothing the LLM says can bypass these checks.
-import { q } from "../db";
+import { one, q } from "../db";
 import { alpaca } from "../alpaca";
 import { askJson } from "../gemini";
 import { nyDate, type Rules, type RuleParams } from "../config";
@@ -8,6 +8,21 @@ import type { Analysis, Candidate, NewsRow } from "./analyze";
 import { effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
 
 const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
+
+/** 20-day average traded value and 14-day average daily range (%), from daily bars. Null if unknown. */
+export async function marketQuality(symbol: string): Promise<{ advUsd: number | null; atrPct: number | null }> {
+  try {
+    const from = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+    const bars = ((await alpaca.dailyBars(symbol, from)).bars ?? []).filter(b => b.c > 0);
+    const last20 = bars.slice(-20), last14 = bars.slice(-14);
+    if (last20.length < 5) return { advUsd: null, atrPct: null };
+    const advUsd = last20.reduce((s, b) => s + b.c * b.v, 0) / last20.length;
+    const atrPct = (last14.reduce((s, b) => s + (b.h - b.l) / b.c, 0) / last14.length) * 100;
+    return { advUsd, atrPct };
+  } catch {
+    return { advUsd: null, atrPct: null };
+  }
+}
 /** Conviction 0.5 is a coin flip: never trade below this, whatever the source trust. */
 export const MIN_CONVICTION = 0.55;
 
@@ -72,6 +87,18 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     q<{ symbol: string }>("SELECT symbol FROM trades WHERE status IN ('pending','open')"),
   ]);
   const equity = Number(account.equity), cash = Number(account.cash);
+
+  // Halt: no new positions after a bad day or a deep drawdown. Exits still run.
+  const dayPct = Number(account.last_equity) ? (equity / Number(account.last_equity) - 1) * 100 : 0;
+  const peak = num((await one<{ peak: number }>("SELECT max(equity) AS peak FROM equity_snapshots"))?.peak);
+  const ddPct = peak ? (equity / peak - 1) * 100 : 0;
+  const halt = dayPct <= -p.dailyLossPct ? `the account is down ${Math.abs(dayPct).toFixed(1)}% today (limit ${p.dailyLossPct}%)`
+    : ddPct <= -p.maxDrawdownPct ? `the account is ${Math.abs(ddPct).toFixed(1)}% below its peak (limit ${p.maxDrawdownPct}%)` : null;
+  if (halt) {
+    for (const c of analysis.candidates) reject(c, `trading halted: ${halt}`);
+    run.problem("risk: trading halted", new Error(halt));
+    return { accepted: [], rejected };
+  }
   const held = new Set<string>([...positions.map(x => x.symbol), ...openOrders.map(o => o.symbol), ...ourOpen.map(t => t.symbol)]);
   const openCount = Math.max(new Set([...positions.map(x => x.symbol), ...ourOpen.map(t => t.symbol)]).size, ourOpen.length);
 
@@ -121,6 +148,17 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
     if (!price) { reject(c, "no price available", score, sourceTrust, sourceKey); continue; }
     if (price < p.minPrice) { reject(c, `price $${price} < minPrice $${p.minPrice}`, score, sourceTrust, sourceKey); continue; }
+
+    // Quality filters. A stop-loss only makes sense on a liquid stock whose normal daily range is smaller than the stop.
+    const cooled = await one("SELECT 1 FROM trades WHERE symbol = $1 AND status = 'closed' AND exit_reason = 'stop_loss' AND exit_at > now() - make_interval(days => $2)", [c.symbol, p.cooldownDays]);
+    if (cooled) { reject(c, `cooling down: stopped out of ${c.symbol} within ${p.cooldownDays} days`, score, sourceTrust, sourceKey); continue; }
+    const src = await one<{ trades: number; wins: number }>("SELECT trades, wins FROM sources WHERE key = $1", [sourceKey]);
+    if (src && src.trades >= 4 && src.wins / src.trades < p.minSourceWinRate) {
+      reject(c, `source ${sourceKey} disabled: ${src.wins} wins in ${src.trades} closed trades`, score, sourceTrust, sourceKey); continue;
+    }
+    const liq = await marketQuality(c.symbol);
+    if (liq.advUsd !== null && liq.advUsd < p.minAdvUsd) { reject(c, `too thinly traded: $${(liq.advUsd / 1e6).toFixed(1)}M a day (min $${p.minAdvUsd / 1e6}M)`, score, sourceTrust, sourceKey); continue; }
+    if (liq.atrPct !== null && liq.atrPct > p.maxAtrPct) { reject(c, `too volatile for a ${p.stopLossPct}% stop: average daily range ${liq.atrPct.toFixed(1)}% (max ${p.maxAtrPct}%)`, score, sourceTrust, sourceKey); continue; }
 
     scored.push({ c, price, score, sourceKey, sourceTrust, assetName: asset.name, cited });
   }

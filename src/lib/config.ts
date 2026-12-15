@@ -15,6 +15,13 @@ export type RuleParams = {
   blockedSymbols: string[];
   blockedSectors: string[];
   tradingPaused: boolean;
+  // Loss limits and quality filters, beyond the brief's rules (see risk.ts).
+  dailyLossPct: number;        // no new buys once the account is down this much on the day
+  maxDrawdownPct: number;      // no new buys once the account is this far below its peak
+  cooldownDays: number;        // no re-buy of a stock for this many calendar days after a stop-loss
+  minAdvUsd: number;           // average daily traded value (20 days) needed to trade a stock
+  maxAtrPct: number;           // a stock whose average daily range is wider than this would trigger the stop on noise
+  minSourceWinRate: number;    // a source with 4+ closed trades and a lower win rate is ignored
 };
 
 export type Rules = { params: RuleParams; extra_instructions: string[]; updated_at: string };
