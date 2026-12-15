@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "to must be one of the authorised sender addresses" }, { status: 400 });
   }
   if (!body?.event?.symbol) return NextResponse.json({ error: "event is required" }, { status: 400 });
-  const ev: TradeEvent = { ...body.event, label: body.event.label ?? "SAMPLE — mock trade from historical prices, not real money" };
+  const ev: TradeEvent = { ...body.event, sample: true };
   const m = tradeEmail(ev);
   const messageId = await sendMail({ to, subject: m.subject, html: m.html, text: m.text, classification: "sample", actionTaken: `sample trade email: ${ev.symbol}` });
   return NextResponse.json({ sent: true, to, messageId });

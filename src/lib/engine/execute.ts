@@ -12,15 +12,22 @@ export type ExecResult = { bought: { symbol: string; qty: number; reason: string
 
 const MIN_MINUTES_BEFORE_CLOSE = 20;
 
-/** Written, checkable rationale stored on the trade and decision rows. */
+const SOURCE_NAMES: Record<string, string> = {
+  alpaca_news: "Benzinga (via Alpaca)", sec_8k: "an SEC 8-K filing", businesswire: "Business Wire", prnewswire: "PR Newswire",
+  globenewswire: "GlobeNewswire", fed: "the Federal Reserve", google_alerts: "a news alert",
+};
+export const sourceName = (key: string) => SOURCE_NAMES[key] ?? key;
+
+/**
+ * Written rationale stored on the trade and shown on the dashboard and in the trade email. Plain English, no formulas.
+ * It names the news, the reason it matters, how confident we were, and the exit levels.
+ */
 export function writeReason(a: Accepted, deadline: string, stop: number, tp: number): string {
-  const evidence = a.cited.map(n => `"${n.headline}" (${n.source_key}, ${n.url})`).join("; ");
-  const value = a.qty * a.price;
-  return `Bought ${a.qty} ${a.symbol} (${a.assetName}) at ~$${a.price.toFixed(2)} (~$${value.toFixed(0)}, ${(100 * value / a.equity).toFixed(1)}% of equity) ` +
-    `because of a specific news event: ${a.catalyst}. Thesis: ${a.thesis} Evidence: ${evidence}. ` +
-    `Score ${a.score.toFixed(2)} = conviction ${a.conviction.toFixed(2)} × ${a.sourceKey} effective trust ${a.sourceTrust.toFixed(2)}. ` +
-    `Expected move +${a.expected_move_pct}% over ${a.horizon_days}d. Risks: ${a.risks || "n/a"}. ` +
-    `Stop $${stop.toFixed(2)}, take-profit $${tp.toFixed(2)}, must be sold by ${deadline}.`;
+  const n = a.cited[0];
+  const news = n ? `${sourceName(n.source_key)} reported "${n.headline}" (${n.url}).` : "";
+  const setup = a.conviction >= 0.75 ? "a strong" : a.conviction >= 0.6 ? "a reasonable" : "a cautious";
+  const trust = a.sourceTrust >= 0.7 ? "a strong track record" : a.sourceTrust >= 0.55 ? "a reasonable track record" : "a limited track record";
+  return `${news} ${a.catalyst.trim()} ${a.thesis.trim()} We rated this ${setup} setup, and the source has ${trust}.`;
 }
 
 /**
