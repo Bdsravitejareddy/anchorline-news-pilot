@@ -2,7 +2,7 @@
 import { q } from "../db";
 import { alpaca } from "../alpaca";
 import { askJson } from "../gemini";
-import type { Rules, RuleParams } from "../config";
+import { nyDate, type Rules, type RuleParams } from "../config";
 import type { Run } from "../runs";
 import type { Analysis, Candidate, NewsRow } from "./analyze";
 import { effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
@@ -48,7 +48,7 @@ async function extraInstructionCheck(run: Run, rules: Rules, list: { c: Candidat
       system: `You are a compliance officer. For each proposed BUY, decide whether it complies with EVERY one of the investment head's
 binding instructions. When an instruction is ambiguous, or you are unsure, answer allowed=false. Return ONLY JSON:
 {"verdicts":[{"symbol":"ABC","allowed":true,"why":"short justification naming the instruction(s) checked"}]}`,
-      prompt: `Binding instructions:\n${rules.extra_instructions.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nProposed buys:\n` +
+      prompt: `Today (New York): ${nyDate()}. An instruction that starts on a later date does not apply yet; one that ended before today no longer applies.\n\nBinding instructions:\n${rules.extra_instructions.map((s, i) => `${i + 1}. ${s}`).join("\n")}\n\nProposed buys:\n` +
         list.map(({ c, assetName }) => `- ${c.symbol} (${assetName}; sector: ${c.sector || "unknown"}): ${c.catalyst}. ${c.thesis}`).join("\n"),
     });
     for (const v of r.verdicts || []) if (v.symbol) out.set(String(v.symbol).toUpperCase(), { ok: v.allowed === true, why: String(v.why || "") });

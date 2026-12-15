@@ -17,7 +17,7 @@ const MAX_PER_RUN = 25;
 const MAX_INSTRUCTIONS = 25;
 const MAX_INSTRUCTION_LEN = 600;
 
-type Classification = "rule_change" | "question" | "other";
+type Classification = "rule_change" | "question" | "unclear" | "other";
 type ClassifyResult = {
   classification: Classification;
   param_changes?: Partial<Record<keyof RuleParams, unknown>>;
@@ -245,6 +245,17 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
       await finish("rule_change", res.action);
       return { handled: true, markSeen: true, ruleChange: res.summary ?? undefined };
     }
+    if (cls.classification === "unclear") {
+      // Wants a change, but too vague or contradictory to apply safely: change nothing and ask.
+      const ask = (cls.question || "").trim() || "Could you tell me exactly which limit you want changed, and to what value?";
+      await reply(m, null, [
+        "I read your email as a request to change how the pilot trades, but it is not specific enough for me to apply safely, so nothing has been changed yet.",
+        ask,
+        "Reply to this email with the exact change and I will apply it from the next run.",
+      ]);
+      await finish("unclear", `clarification requested: ${ask.slice(0, 300)}; no rule change`);
+      return { handled: true, markSeen: true };
+    }
     if (cls.classification === "question") {
       const action = await answerQuestion(run, m, rules, cls.question || m.body);
       await finish("question", action);
@@ -280,7 +291,14 @@ Classify the email and, for rule changes, translate it into a precise structured
 Classifications:
 - "rule_change": he changes/adds/removes any trading condition, limit, restriction, pause/resume, or asks to exit positions.
 - "question": he asks for information (performance, positions, why something happened) without changing rules.
-- "other": anything else (thanks, acknowledgements, chit-chat).
+- "unclear": he seems to want the trading conditions changed, but the request is too vague or contradictory to turn into a
+  precise change without guessing (e.g. "be more careful with risk", "trade less", "cut back on the volatile stuff", two
+  conflicting numbers with no indication which wins). Do NOT guess a patch. Put ONE short clarifying question in "question"
+  that offers 2-3 concrete options with numbers taken from the current parameters (e.g. "Should I lower the per-stock limit
+  from 10% to 5%, tighten the stop-loss from 4% to 3%, or raise the cash floor from 10% to 25%?").
+  If an email has clear instructions AND vague ones, classify it as "rule_change", apply the clear parts, and mention the vague
+  part in "summary".
+- "other": anything else (thanks, acknowledgements, test messages, chit-chat).
 
 Configurable parameters (current values given below) and allowed ranges:
 ${Object.entries(PARAM_LABELS).map(([k, l]) => `- ${k}: ${l}${RULE_BOUNDS[k] ? ` [${RULE_BOUNDS[k][0]}–${RULE_BOUNDS[k][1]}]` : ""}`).join("\n")}
@@ -293,7 +311,7 @@ Rules for building the patch:
 - add_instructions: any condition that does not map exactly onto a parameter (e.g. "no more than 2 tech stocks", "only trade on SEC filings", "avoid companies with earnings this week"). Write each as a self-contained, binding imperative rule for the trading engine. If a change only starts at a future date/time, do NOT put it in param_changes; write it as an add_instruction stating the start date explicitly (New York dates).
 - remove_instructions: exact text of existing extra instructions he cancels or replaces.
 - summary: one sentence describing the change in plain English.
-- question: for "question", restate his question in one line.
+- question: for "question", restate his question in one line; for "unclear", the clarifying question to send him.
 Return ONLY JSON: {"classification": "...", "param_changes": {}, "add_instructions": [], "remove_instructions": [], "close_symbols": [], "summary": "", "question": ""}`;
 
   const prompt = `Today (New York): ${nyDate()}
@@ -311,7 +329,7 @@ ${m.body}
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await askJson<ClassifyResult>({ purpose: "email_classify", runId: run.id, system, prompt, temperature: 0 });
-      if (!r || !["rule_change", "question", "other"].includes(r.classification)) throw new Error("invalid classification in model output");
+      if (!r || !["rule_change", "question", "unclear", "other"].includes(r.classification)) throw new Error("invalid classification in model output");
       return r;
     } catch (e) { lastErr = e; }
   }
