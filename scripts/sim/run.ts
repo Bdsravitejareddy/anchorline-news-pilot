@@ -68,7 +68,8 @@ function raw(o: { from: string; subject: string; body: string; auth?: string; ex
 
 async function main() {
   const { q, one } = await import("@/lib/db");
-  const { runCron } = await import("@/app/api/cron/_handler");
+  const { runCron, runScheduled } = await import("@/app/api/cron/_handler");
+  const { askJson } = await import("@/lib/gemini");
   const { Run } = await import("@/lib/runs");
   const { processRawEmail } = await import("@/lib/email/inbox");
   const sent = (await import("@/lib/email/send")) as unknown as Record<string, unknown>;
@@ -193,7 +194,20 @@ async function main() {
   world.ai.plan = [{ symbol: "LATE", conviction: 0.72 }];
   await cron("morning", D5, "08:00");
   await cron("midday", D5, "10:00");
-  await cron("afternoon", D5, "12:00");
+  // A run the host stopped part-way (time limit) is left "running": the next tick must close it and retry the slot on time.
+  advanceTo(atNY(D5, "12:01"));
+  const dead = await one<{ id: number }>("INSERT INTO runs (kind, dry_run, started_at) VALUES ('afternoon', false, $1) RETURNING id", [new Date()]);
+  advanceTo(atNY(D5, "12:10"));
+  const tick = await runScheduled(new Request("http://localhost/api/cron/inbox"));
+  const tickBody = await tick.json();
+  say(`\n[${D5} 12:10 NY] 10-minute scheduler → HTTP ${tick.status} ${JSON.stringify(tickBody).slice(0, 300)}`);
+  const deadRow = await one<{ status: string }>("SELECT status FROM runs WHERE id = $1", [dead!.id]);
+  const stopped = await one<{ title: string }>("SELECT title FROM incidents WHERE code = 'run_stopped' ORDER BY id DESC LIMIT 1");
+  check("A run the host stopped is marked 'timeout' with a plain-language alert", deadRow?.status === "timeout" && !!stopped, `${deadRow?.status}; ${stopped?.title ?? "no incident"}`);
+  const ranBy = await one<{ kind: string; log: string }>("SELECT kind, log::text AS log FROM runs WHERE id = $1", [tickBody.run]);
+  check("The 10-minute scheduler starts a due slot on time (afternoon at 12:10)", ranBy?.kind === "afternoon" && /step trade ok/.test(ranBy.log), `run #${tickBody.run}: ${ranBy?.kind}`);
+  const late = await cron("afternoon", D5, "12:40"); // Vercel's own daily cron, arriving late in its hour
+  check("A late second call for a slot that already ran is skipped", typeof late.body.skipped === "string" && !late.body.run, JSON.stringify(late.body));
   await cron("exit", D5, "14:30");
   advanceTo(atNY(D5, "15:00"));
   const open = await q<{ symbol: string; status: string }>("SELECT symbol, status FROM trades WHERE status NOT IN ('closed','cancelled','canceled','failed','rejected')");
@@ -214,6 +228,11 @@ async function main() {
   check("Operator alert emails were sent for critical problems", alerts.length > 0, alerts.map(a => a.subject).join(" | ") || "none");
   const reports = await q<{ id: number; note: string }>("SELECT id, log::text note FROM runs WHERE kind='morning' ORDER BY id");
   check("A daily report went out every morning", reports.filter(r => /step report ok/.test(r.note)).length === 5, `${reports.filter(r => /step report ok/.test(r.note)).length}/5`);
+  world.fail.geminiHang = 2; // both keys hang
+  const hung = await askJson({ purpose: "analysis", system: "You are the event-driven equity analyst", prompt: "test", timeoutMs: 2_000 })
+    .then(() => "answered", (e: Error) => e.message);
+  world.fail.geminiHang = 0;
+  check("A hung AI call is cut off by its time limit instead of stalling the run", /timed out/.test(hung), hung);
   check("No calls escaped to the real internet", world.unmocked.length === 0, world.unmocked.slice(0, 5).join(", "));
 
   const incidents = await q<{ code: string; where_: string; severity: string; title: string; what: string; root_cause: string; next_steps: string[]; count: number; notified_at: string | null; detail: string }>("SELECT * FROM incidents ORDER BY first_seen");

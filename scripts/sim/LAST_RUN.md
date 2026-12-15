@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**27 of 27 checks passed.**
+**31 of 31 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -17,7 +17,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Question gets an answer | Re: How are we doing? |
 | ✅ | Personal newsletter: sender, subject and body are not stored or shown | stored rows with its content: 0; logged as 'ignored' |
 | ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k2:200 |
-| ✅ | WAVE bought within the new 5% cap | 59 sh ≈ $3599 |
+| ✅ | WAVE bought within the new 5% cap | 60 sh ≈ $3660 |
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
@@ -25,13 +25,17 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | AI quota failure explained in plain language (what / why / steps) | Gemini refused requests on every configured key, so news was not analysed and emails may not be understood. / The free-tier daily or per-minute quota is used up |
 | ✅ | Malformed AI output is logged as an incident | ai_bad_output |
 | ✅ | HLTH sold by its 3-trading-day deadline | {"status":"closed","exit_reason":"deadline","entry_at":"2027-01-11T14:30:00.000Z","exit_at":"2027-01-13T19:30:00.000Z"} |
+| ✅ | A run the host stopped is marked 'timeout' with a plain-language alert | timeout; A run was cut off before it finished |
+| ✅ | The 10-minute scheduler starts a due slot on time (afternoon at 12:10) | run #27: afternoon |
+| ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
 | ✅ | No position above 10% of the $100k book | largest ≈ 3.77% |
-| ✅ | Cash never went negative | final cash $100350.25 |
+| ✅ | Cash never went negative | final cash $100353.59 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
-| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached |
+| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
 | ✅ | A daily report went out every morning | 5/5 |
+| ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
 | ✅ | No calls escaped to the real internet |  |
 
 ## Trades
@@ -39,12 +43,12 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | Symbol | Qty | Entry | Status | Exit reason | P&L |
 |---|---|---|---|---|---|
 | NOVA | 74 | 51 | closed | take_profit | 301.92 |
-| HLTH | 43 | 73 | closed | deadline | 59.34 |
+| HLTH | 44 | 73 | closed | deadline | 60.72 |
 | ORBT | 85 | 41 | closed | stop_loss | -146.2 |
-| WAVE | 59 | 61 | closed | deadline | 102.07 |
-| LATE | 144 | 25.5 | closed | pilot_end | 33.12 |
+| WAVE | 60 | 61 | closed | deadline | 103.8 |
+| LATE | 145 | 25.5 | closed | pilot_end | 33.35 |
 
-Total realised P&L: $350.25; final simulated cash $100350.25.
+Total realised P&L: $353.59; final simulated cash $100353.59.
 
 ## Problems the system logged (as the operator sees them on /health)
 
@@ -100,3 +104,17 @@ Total realised P&L: $350.25; final simulated cash $100350.25.
 - If it repeats, check the model name in GEMINI_MODEL.
 
 <sub>Technical detail: Expected double-quoted property name in JSON at position 35 (line 1 column 36)</sub>
+
+### 🔴 A run was cut off before it finished (×1, alert emailed)
+*Where:* afternoon run #26
+
+**What happened:** afternoon run #26 was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.
+
+**Why (root cause):** One step ran too long, most often a slow AI response, so the run hit the host's time limit.
+
+**What to do:**
+- No action needed for a one-off: the 10-minute scheduler retries the slot while its window is open.
+- Open the run on the Activity page: its log shows the last step it reached.
+- If it repeats, add more Gemini keys (GEMINI_API_KEYS, comma-separated, from different Google projects) so news batches are read in parallel.
+
+<sub>Technical detail: Run timed out: stopped by the host (FUNCTION_INVOCATION_TIMEOUT) before it finished</sub>

@@ -43,7 +43,7 @@ export default async function HealthPage() {
   ]);
   const checks = CHECKS.map(c => ({ ...c, pass: c.ok() }));
   const critical = (inc.data ?? []).filter(i => i.severity === "critical");
-  const lastErr = (runs.data ?? []).filter(r => r.status === "error");
+  const lastErr = (runs.data ?? []).filter(r => r.status === "error" || r.status === "timeout");
   return (
     <>
       <PageHeader title="System health"
@@ -66,7 +66,7 @@ export default async function HealthPage() {
           <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
             {runs.data.map(r => {
               const e = r.error ? explainError(r.error, `${r.kind} run`) : null;
-              return <li key={r.kind}><b>{r.kind}</b>: {r.status === "error" ? <Pill tone="neg">error</Pill> : <Pill tone="pos">{r.status}</Pill>} {timeBoth(r.started_at)}{e ? <> — {e.title}. {e.rootCause}</> : null}</li>;
+              return <li key={r.kind}><b>{r.kind}</b>: {r.status === "error" || r.status === "timeout" ? <Pill tone="neg">{r.status}</Pill> : <Pill tone="pos">{r.status}</Pill>} {timeBoth(r.started_at)}{e ? <> — {e.title}. {e.rootCause}</> : null}</li>;
             })}
           </ul>
         )}

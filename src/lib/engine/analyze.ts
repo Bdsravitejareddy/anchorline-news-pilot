@@ -1,4 +1,4 @@
-// LLM analysis: one Gemini call per trading run over the freshest unanalysed news.
+// LLM analysis: the freshest unanalysed news, read in batches (in parallel across Gemini keys) within a time budget.
 // The model only PROPOSES candidates; every hard rule is enforced afterwards in risk.ts.
 import { q } from "../db";
 import { askJson, keyCount } from "../gemini";
@@ -90,7 +90,19 @@ export async function loadSources(): Promise<Map<string, SourceRow>> {
   }));
 }
 
-export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: boolean } = {}): Promise<Analysis> {
+/** Default time allowed for the whole analysis when the caller gives no deadline. */
+const DEFAULT_ANALYSIS_BUDGET_MS = 150_000;
+/** Don't start a batch with less time left than this; it is left unanalysed for the next run. */
+const MIN_BATCH_TIME_MS = 25_000;
+/** Per-call limit for one batch. */
+const BATCH_TIMEOUT_MS = 100_000;
+
+/**
+ * `deadline` (epoch ms): the analysis must be finished by then, so the run still has time to check risk and place orders
+ * before the host's 5-minute limit. Batches that cannot finish in time are left unanalysed for the next run.
+ */
+export async function analyzeNews(run: Run, rules: Rules, opts: { preview?: boolean; deadline?: number } = {}): Promise<Analysis> {
+  const deadline = opts.deadline ?? Date.now() + DEFAULT_ANALYSIS_BUDGET_MS;
   const params = effectiveParams(rules);
   const sources = await loadSources();
 
@@ -177,20 +189,29 @@ Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best f
   // Split the batch and read the chunks in parallel: one Gemini call per API key at a time.
   const chunks: NewsRow[][] = [];
   for (let i = 0; i < news.length; i += BATCH_SIZE) chunks.push(news.slice(i, i + BATCH_SIZE));
-  const results = await mapLimit(chunks, keyCount(), async chunk => {
+  type Outcome = { ok: true; raw: Raw } | { ok: false; error: unknown } | { ok: false; deferred: true };
+  const results = await mapLimit(chunks, keyCount(), async (chunk): Promise<Outcome> => {
+    const left = deadline - Date.now();
+    if (left < MIN_BATCH_TIME_MS) return { ok: false, deferred: true }; // out of time: next run reads it
     try {
-      const raw = await askJson<Raw>({ purpose: "analysis", runId: run.id, system: SYSTEM, prompt: promptFor(chunk), temperature: 0.2 });
+      const raw = await askJson<Raw>({
+        purpose: "analysis", runId: run.id, system: SYSTEM, prompt: promptFor(chunk), temperature: 0.2,
+        timeoutMs: Math.min(BATCH_TIMEOUT_MS, left),
+      });
       // Only mark as analysed once the model actually saw them (a failed call leaves them for the next run).
       // (A preview leaves them unanalysed so the real run still sees them.)
       if (!opts.preview) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [chunk.map(n => n.id)]);
-      return { ok: true as const, raw };
+      return { ok: true, raw };
     } catch (error) {
-      return { ok: false as const, error };
+      return { ok: false, error };
     }
   });
-  const failed = results.filter((r): r is { ok: false; error: unknown } => !r.ok);
-  if (failed.length === results.length) throw failed[0].error; // nothing read: fail the run as before
-  if (failed.length) run.problem(`analysis (${failed.length} of ${results.length} batches)`, failed[0].error);
+  const deferred = results.filter(r => !r.ok && "deferred" in r).length;
+  const errors = results.flatMap(r => (!r.ok && "error" in r ? [r.error] : []));
+  const read = results.length - deferred - errors.length;
+  if (deferred) run.note(`analysis: ${deferred} of ${results.length} batches left for the next run (time budget used up)`);
+  if (!read && errors.length) throw errors[0]; // nothing read and something broke: fail the step as before
+  if (errors.length) run.problem(`analysis (${errors.length} of ${results.length} batches)`, errors[0]);
 
   // Merge the batches: one candidate per symbol (highest conviction wins; news ids from all its batches).
   const bySymbol = new Map<string, Candidate>();

@@ -121,6 +121,15 @@ const RULES: Rule[] = [
     what: `One news feed failed (${w}); the others were still used.`,
     rootCause: "The feed was down, changed its address, or blocked the request.",
     steps: ["No action needed if it recovers on the next run.", "If one source fails every run, mute it on the Sources page so it doesn't slow runs down."] }) },
+  { code: "run_stopped", test: /stopped by the host/i, explain: (_m, w) => ({
+    severity: "critical", title: "A run was cut off before it finished",
+    what: `${w} was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.`,
+    rootCause: "One step ran too long, most often a slow AI response, so the run hit the host's time limit.",
+    steps: [
+      "No action needed for a one-off: the 10-minute scheduler retries the slot while its window is open.",
+      "Open the run on the Activity page: its log shows the last step it reached.",
+      "If it repeats, add more Gemini keys (GEMINI_API_KEYS, comma-separated, from different Google projects) so news batches are read in parallel.",
+    ] }) },
   { code: "timeout", test: /timed? ?out|ETIMEDOUT|FUNCTION_INVOCATION_TIMEOUT|aborted/i, explain: () => ({
     severity: "warning", title: "A step took too long",
     what: "A request or step timed out.",

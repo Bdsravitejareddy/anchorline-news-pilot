@@ -40,6 +40,7 @@ export const world = {
   fail: {
     geminiKeys: new Set<string>(),      // keys that answer 429
     geminiMalformedOnce: false,         // next analysis call returns broken JSON
+    geminiHang: 0,                      // the next N Gemini calls never answer (to test the per-call time limit)
     alpacaOrder500: new Set<string>(),  // symbols whose order POST returns 500
     prnewswire403: true,
   },
@@ -362,7 +363,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   switch (url.hostname) {
     case "paper-api.alpaca.markets": return brokerApi(method, url, bodyText ? JSON.parse(bodyText) : null);
     case "data.alpaca.markets": return dataApi(url);
-    case "generativelanguage.googleapis.com": return gemini({ body: bodyText, key: h.get("x-goog-api-key") || url.searchParams.get("key") || "" });
+    case "generativelanguage.googleapis.com":
+      if (world.fail.geminiHang > 0) { // a request that never answers
+        world.fail.geminiHang--;
+        world.ai.calls.push({ purpose: "hang", key: h.get("x-goog-api-key") || "", status: 0 });
+        return new Promise<Response>(() => {});
+      }
+      return gemini({ body: bodyText, key: h.get("x-goog-api-key") || url.searchParams.get("key") || "" });
     case "www.prnewswire.com": return world.fail.prnewswire403 ? new Response("Access denied", { status: 403 }) : new Response(rss([]), { status: 200 });
     case "feed.businesswire.com": return new Response(rss(world.businesswire), { status: 200 });
     case "www.federalreserve.gov": return new Response(rss([]), { status: 200 });

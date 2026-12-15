@@ -25,6 +25,9 @@ export type TradingCycleResult = {
   noTradeReason?: string;
 };
 
+/** How long after the run starts the news analysis must be done (Vercel stops functions at 300s). */
+const ANALYSIS_DEADLINE_MS = 200_000;
+
 export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
   await reconcile(run).catch(e => run.problem("reconcile (sync with Alpaca)", e));
   const ingested = await ingestNews(run);
@@ -47,7 +50,8 @@ export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
     return out;
   }
 
-  const analysis = await analyzeNews(run, rules);
+  // The host stops a run after 5 minutes: finish reading news by ~200s so risk checks, orders and the report still fit.
+  const analysis = await analyzeNews(run, rules, { deadline: run.startedAt + ANALYSIS_DEADLINE_MS });
   out.candidates = analysis.candidates.length;
   if (!analysis.candidates.length) {
     out.noTradeReason = analysis.noTradeReason ?? "No candidates.";

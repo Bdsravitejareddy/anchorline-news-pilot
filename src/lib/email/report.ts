@@ -219,6 +219,7 @@ export async function sendDailyReport(run: Run): Promise<void> {
     if (d.lastTradeRun) {
       reasons.push(...noTradeReasons(d.lastTradeRun.log));
       if (d.lastTradeRun.status === "error") reasons.push(`The last trading run (#${d.lastTradeRun.id}) ended with an error.`);
+      if (d.lastTradeRun.status === "timeout") reasons.push(`The last trading run (#${d.lastTradeRun.id}) was cut off by the 5-minute limit before it finished.`);
     } else reasons.push("No trading run has completed yet.");
     const skipItems = d.skips.map(s => `<b>${esc(s.symbol)}</b>${s.score !== null ? ` (score ${esc(Number(s.score).toFixed(2))})` : ""}: ${esc(trunc(s.skip_reason || s.reason || "no reason recorded", 200))}`);
     const inner = (reasons.length ? list(reasons.map(esc)) : para("The engine found no candidate that met the rules.")) +

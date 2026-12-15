@@ -31,7 +31,12 @@ An autonomous system that reads public news and filings, decides (with Gemini) w
 | `/api/cron/afternoon` | 17:00 | 12:00 pm | 10:30 pm | inbox → trade |
 | `/api/cron/exit`    | 19:30 | 2:30 pm | 1:00 am | inbox → exits (close-all on last pilot day) |
 
-Vercel Hobby crons may fire anywhere within the scheduled hour. For tighter timing, also point an external scheduler (e.g. cron-job.org) at `https://<app>/api/cron/inbox?key=<CRON_SECRET>` every 10 minutes: it reads the inbox **and syncs with Alpaca**, so a buy queued before the open gets its stop-loss / take-profit (set from the actual fill price) within minutes of the open.
+Vercel Hobby crons may fire anywhere within the scheduled hour. For on-time runs, point an external scheduler (e.g. cron-job.org) at `https://<app>/api/cron/inbox?key=<CRON_SECRET>` every 10 minutes. Each tick:
+
+- **starts a trading slot on time** if its window is open and it has not run today (New York time: morning 08:00–09:25, midday 10:00–11:30, afternoon 12:00–13:30, exit 14:30–15:45). Each slot runs once a day; Vercel's own late call for the same slot is skipped;
+- otherwise reads the inbox **and syncs with Alpaca**, so a buy queued before the open gets its stop-loss / take-profit (set from the actual fill price) within minutes of the open.
+
+Time limits: every Gemini call is cut off after 90–100s, and news analysis must finish ~200s into a run, so risk checks and orders always fit inside Vercel's 5-minute limit (unread batches wait for the next run). A run the host still stops part-way is marked `timeout` on the next run, with a plain-language alert, and its slot is retried while the window is open. Run logs are saved as the run goes, so a cut-off run shows how far it got.
 
 ## Mock-data test (whole pilot week, no live systems)
 `scripts/sim/` replays a simulated Mon–Fri against a fake Alpaca broker, fake news feeds, a scripted AI and injected failures
