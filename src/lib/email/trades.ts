@@ -36,12 +36,11 @@ const EXIT_TEXT: Record<string, string> = {
 };
 
 export function tradeEmail(ev: TradeEvent): { subject: string; text: string; html: string } {
-  const tag = ev.label ? `${ev.label} ` : "";
   const pnlText = ev.pnl != null ? `${Number(ev.pnl) >= 0 ? "+" : "-"}$${Math.abs(Number(ev.pnl)).toFixed(2)}` : "P&L n/a";
   const headline =
-    ev.kind === "queued" ? `${tag}BUY ${ev.qty} ${ev.symbol} — order placed` :
-    ev.kind === "filled" ? `${tag}BUY ${ev.qty} ${ev.symbol} — filled at ${usd(ev.price)}` :
-    `${tag}SELL ${ev.qty} ${ev.symbol} — closed at ${usd(ev.price)} (${pnlText})`;
+    ev.kind === "queued" ? `BUY ${ev.qty} ${ev.symbol} — order placed` :
+    ev.kind === "filled" ? `BUY ${ev.qty} ${ev.symbol} — filled at ${usd(ev.price)}` :
+    `SELL ${ev.qty} ${ev.symbol} — closed at ${usd(ev.price)} (${pnlText})`;
 
   const body: string[] = [headline, ""];
   if (ev.kind === "queued") body.push("The order is with the broker and fills at the market open. Stop-loss and take-profit are set once it fills.");
@@ -62,7 +61,7 @@ export function tradeEmail(ev: TradeEvent): { subject: string; text: string; htm
     `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;max-width:640px">` +
     (ev.label ? `<p style="color:#b45309;font-weight:bold;margin:0 0 8px">${esc(ev.label)}</p>` : "") +
     `<pre style="white-space:pre-wrap;font-family:Arial,sans-serif;margin:0">${esc(body.join("\n"))}</pre></div>`;
-  return { subject: `[Anchorline trade] ${tag}${headline.slice(tag.length)}`, text, html };
+  return { subject: `[Anchorline trade${ev.label ? " SAMPLE" : ""}] ${headline}`, text, html };
 }
 
 /** Email a trade event to the report recipients. Failures are recorded on the run, never thrown. */
