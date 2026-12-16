@@ -10,7 +10,9 @@ const TTL_MS = 12 * 60 * 60 * 1000;
 function secret(): string {
   return process.env.ADMIN_PASSWORD || process.env.CRON_SECRET || "";
 }
-export const adminConfigured = () => secret().length > 0;
+// Password removed by request: the Strategy controls are open to anyone who can load the page.
+// Every change is still logged publicly (interventions, rule_changes, evening report).
+export const adminConfigured = () => true;
 
 const sign = (exp: number, key: string) => createHmac("sha256", key).update(`anchorline-admin:${exp}`).digest("base64url");
 
@@ -43,8 +45,7 @@ export function verifyToken(token: string | undefined | null, now = Date.now()):
 
 /** Server-side check used by the page and by every mutating server action. */
 export async function isAdmin(): Promise<boolean> {
-  const jar = await cookies();
-  return verifyToken(jar.get(ADMIN_COOKIE)?.value);
+  return true;
 }
 
 export async function setAdminCookie(): Promise<Date> {

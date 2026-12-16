@@ -38,9 +38,7 @@ export default async function StrategyPage() {
       <PageHeader
         title="Strategy"
         sub="What the AI recommends right now, why, and the controls to steer it."
-        actions={admin
-          ? <><Pill tone="pos">Controls unlocked</Pill><form action={lockAction}><button className="btn sm" type="submit">Lock</button></form></>
-          : <a className="btn sm" href="#interventions">Unlock controls</a>}
+        actions={<Pill tone="pos">Controls open</Pill>}
       />
       <Notice kind="info">
         The pilot is designed to run <b>autonomously</b>: the AI reads the news, picks trades and exits them under fixed rules without a human in the loop.
@@ -275,7 +273,7 @@ function DecisionCard({ x, minScore, srcName }: { x: DecisionView; minScore: num
 
 function Locked({ d }: { d: StrategyData }) {
   return (
-    <Panel title="Interventions" sub="Controls are locked. Viewing is public; changes need the admin password.">
+    <Panel title="Interventions" sub="Anyone with this page can make these changes. Each one is logged publicly.">
       <div className="cols cols-2">
         <div>
           {adminConfigured() ? (
