@@ -332,9 +332,10 @@ export function buildInsights(d: Dashboard, max = 6): InsightItem[] {
   // Best / worst closed trade
   if (s?.best && s.best.pnl !== null) {
     const b = s.best;
+    const label = (b.pnl ?? 0) > 0 ? "Best trade" : "Latest closed trade";
     out.push({
       key: "best", priority: 65, tone: (b.pnl ?? 0) >= 0 ? "pos" : "neg", icon: "★",
-      lead: `Best trade: ${b.symbol} ${sm(b.pnl ?? 0)}${b.return_pct !== null ? ` (${sp(b.return_pct)})` : ""}.`,
+      lead: `${label}: ${b.symbol} ${sm(b.pnl ?? 0)}${b.return_pct !== null ? ` (${sp(b.return_pct)})` : ""}.`,
       text: `Bought on “${shortText(b.catalyst, 60)}”.`, href: `/trades/${b.id}`, cta: "Details",
     });
   }
@@ -361,8 +362,11 @@ export function buildInsights(d: Dashboard, max = 6): InsightItem[] {
     });
   }
 
-  // Quiet-day reason (latest morning/midday run found nothing to buy)
-  if (c?.quietReason) {
+  // Quiet-day reason — only show when ZERO trades were actually placed on that day
+  const tradesOnCycleDay = c
+    ? d.trades.filter(t => t.status !== "cancelled" && nyDate(new Date(t.entry_at ?? t.created_at ?? 0)) === c.day).length
+    : 0;
+  if (c?.quietReason && tradesOnCycleDay === 0) {
     out.push({
       key: "quiet", priority: 58, tone: "", icon: "◌", lead: c.day === clock.today ? "Why no trade today:" : `Why no trade on ${dayLabel(c.day)}:`,
       text: shortText(c.quietReason, 150), href: "/activity", cta: "Activity",
