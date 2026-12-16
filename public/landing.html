@@ -480,7 +480,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
       });
     }
 
-    // Floating stocks = the stocks the pilot holds or is about to buy (from /api/pilot/holdings), shown in grey.
+    // Floating stocks = the stocks the pilot recommended today (held, pending or sold today), from /api/pilot/holdings, shown in grey.
     let initialEquities = [];
 
     let holdingsKey = null;
@@ -492,7 +492,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const data = await res.json();
         next = (data.holdings || []).map(h => ({
           ticker: h.ticker,
-          name: h.status === 'HELD' ? 'Held by the pilot' : 'Buy pending',
+          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today' }[h.status] || h.status,
           sector: h.status,
           basePrice: h.basePrice,
           pct: h.pct
