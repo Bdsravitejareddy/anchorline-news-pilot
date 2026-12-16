@@ -21,8 +21,8 @@ export async function GET() {
       WHERE status <> 'cancelled' AND COALESCE(entry_at, created_at) >= $1 ORDER BY id`, [since]);
   // Recommendations: the stocks the most recent completed analysis run accepted, whether or not an order exists yet.
   // A stock leaves the list when a later run no longer accepts it, so the page always shows what is recommended now.
-  const latestRun = await one<{ id: number }>(
-    `SELECT id FROM runs WHERE kind IN ('morning','midday','afternoon') AND status <> 'running'
+  const latestRun = await one<{ id: number; kind: string; started_at: string; status: string }>(
+    `SELECT id, kind, started_at, status FROM runs WHERE kind IN ('morning','midday','afternoon') AND status <> 'running'
         AND started_at > now() - interval '3 days' ORDER BY started_at DESC LIMIT 1`);
   const recs = latestRun
     ? await q<{ symbol: string }>("SELECT DISTINCT symbol FROM decisions WHERE action = 'buy' AND run_id = $1 ORDER BY symbol", [latestRun.id])
@@ -64,5 +64,9 @@ export async function GET() {
     const px = last?.latestTrade?.p ?? last?.dailyBar?.c;
     if (px && px > 0) holdings.push({ ticker: r.symbol, status: "RECOMMENDED", basePrice: px, pct: 0 });
   }
-  return NextResponse.json({ holdings, asOf: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
+  // Which run the recommendations came from, so the page's source can be checked.
+  const source = latestRun
+    ? { runId: latestRun.id, kind: latestRun.kind, startedAt: latestRun.started_at, status: latestRun.status, recommended: recs.length }
+    : null;
+  return NextResponse.json({ holdings, source, asOf: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
 }
