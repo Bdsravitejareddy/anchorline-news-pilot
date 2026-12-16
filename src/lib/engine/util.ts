@@ -4,9 +4,8 @@ import { env, nyDate } from "../config";
 import { alpaca } from "../alpaca";
 
 /**
- * The buy score blends source trust (the main input) with the AI's conviction in the news:
- * score = trustWeight × min(trust, 1) + (1 − trustWeight) × conviction. Trust above 1 does not add to the score; it only
- * makes the position bigger (sizePosition). A source with no trust scores at most (1 − trustWeight), so it cannot buy.
+ * The buy score: trustWeight × min(trust, 1) + (1 − trustWeight) × conviction, with trustWeight 0.5 (so trust × 0.5 +
+ * conviction × 0.5). Trust above 1 does not add to the score; it only makes the position bigger (sizePosition).
  */
 export function blendedScore(conviction: number, trust: number, trustWeight: number): number {
   const t = clamp(Math.min(trust, 1), 0, 1), w = clamp(trustWeight, 0, 1);
@@ -16,7 +15,7 @@ export function blendedScore(conviction: number, trust: number, trustWeight: num
 /** Defaults mirror the seeded rules row; used if a key is ever missing from rules.params. */
 export const DEFAULT_PARAMS: RuleParams = {
   maxPositionPct: 10, targetPositionPct: 7, minCashPct: 10, maxOpenPositions: 30,
-  maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.55, trustWeight: 0.6, minConviction: 0.5,
+  maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.75, trustWeight: 0.5,
   maxNewTradesPerRun: 20, allowShort: false, minPrice: 5, blockedSymbols: [], blockedSectors: [],
   tradingPaused: false,
   dailyLossPct: 2, maxDrawdownPct: 8, cooldownDays: 7, minAdvUsd: 5_000_000, maxAtrPct: 5, minSourceWinRate: 0.25,

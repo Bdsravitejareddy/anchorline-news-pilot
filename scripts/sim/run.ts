@@ -75,10 +75,10 @@ async function main() {
   const sent = (await import("@/lib/email/send")) as unknown as Record<string, unknown>;
   void sent;
 
-  // Fresh database state, mirroring production: buy bar 0.55 on conviction x min(trust, 1), $100 stake at trust 1.0, every source at trust 1.
+  // Fresh database state, mirroring production: buy bar 0.75 on 0.5 x trust + 0.5 x conviction, $100 stake at trust 1.0, every source at trust 1.
   await q("SELECT 1");
   await q("TRUNCATE trades, decisions, news_items, emails, runs, incidents, ai_usage, equity_snapshots, interventions, rule_changes, pending_rule_changes, source_trials, trust_history RESTART IDENTITY CASCADE");
-  await q(`UPDATE rules SET params = params || '{"minScore":0.55,"baseStakeUsd":100,"stakeTenfoldPerTrust":0.5,"maxPositionPct":10}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
+  await q(`UPDATE rules SET params = params || '{"minScore":0.75,"trustWeight":0.5,"baseStakeUsd":100,"stakeTenfoldPerTrust":0.5,"maxPositionPct":10}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
   await q("UPDATE sources SET trust = 1, trades = 0, wins = 0, cum_alpha = 0, manual_weight = 1");
 
   const cron = async (kind: "morning" | "midday" | "afternoon" | "exit" | "inbox", day: string, hhmm: string) => {
@@ -110,7 +110,7 @@ async function main() {
     { symbol: "OTCX", conviction: 0.8 },                     // OTC
     { symbol: "GHST", conviction: 0.8, cite: "bogus" },      // cites a news id that was never shown
     { symbol: "MISC", conviction: 0.8, cite: { symbolOf: "NOVA" } }, // cites someone else's news
-    { symbol: "LOWC", conviction: 0.45 },                    // below the conviction floor (0.5)
+    { symbol: "LOWC", conviction: 0.45 },                    // score 0.5 + 0.225 = 0.725: not above 0.75
   ];
   const m1 = await cron("morning", D1, "08:00");
   check("Day 1 morning run succeeds", m1.status === 200, `HTTP ${m1.status}`);

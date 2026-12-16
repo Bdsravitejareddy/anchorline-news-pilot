@@ -8,9 +8,8 @@ export type RuleParams = {
   maxHoldTradingDays: number;  // must sell within N trading days (committee rule: 3)
   stopLossPct: number;
   takeProfitPct: number;
-  minScore: number;            // buy only if the blended score (trustWeight x trust + (1 - trustWeight) x conviction) reaches this
+  minScore: number;            // buy only if the score (trustWeight x trust + (1 - trustWeight) x conviction) is above this
   trustWeight: number;         // weight of source trust in the score (0 = conviction only, 1 = trust only)
-  minConviction: number;       // never buy on news the AI rates below this, whatever the source trust
   maxNewTradesPerRun: number;
   allowShort: boolean;
   minPrice: number;
@@ -34,7 +33,7 @@ export type Rules = { params: RuleParams; extra_instructions: string[]; updated_
 export const RULE_BOUNDS: Record<string, [number, number]> = {
   maxPositionPct: [1, 10], targetPositionPct: [0.5, 10], // committee cap: no stock above 10% (enforced again in effectiveParams)
   minCashPct: [0, 90], maxOpenPositions: [1, 30],
-  maxHoldTradingDays: [0, 3], stopLossPct: [0.5, 25], takeProfitPct: [0.5, 50], minScore: [0, 1], trustWeight: [0, 1], minConviction: [0, 1], maxNewTradesPerRun: [0, 20], minPrice: [0, 1000],
+  maxHoldTradingDays: [0, 3], stopLossPct: [0.5, 25], takeProfitPct: [0.5, 50], minScore: [0, 1], trustWeight: [0, 1], maxNewTradesPerRun: [0, 20], minPrice: [0, 1000],
   baseStakeUsd: [10, 10_000], stakeTenfoldPerTrust: [0.1, 2],
 };
 

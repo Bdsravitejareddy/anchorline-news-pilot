@@ -23,8 +23,6 @@ export async function marketQuality(symbol: string): Promise<{ advUsd: number | 
     return { advUsd: null, atrPct: null };
   }
 }
-/** Kept for the admin preview: the conviction floor now comes from the rules (minConviction). */
-export const MIN_CONVICTION_DEFAULT = 0.5;
 
 export type Accepted = Candidate & {
   price: number; qty: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[];
@@ -141,10 +139,9 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
       const t = analysis.sources.get(n.source_key)?.trust ?? TRUST_START;
       if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
     }
-    if (c.conviction < p.minConviction) { reject(c, `conviction ${c.conviction.toFixed(2)} < ${p.minConviction} (not clearly positive news)`, null, sourceTrust, sourceKey); continue; }
     // Trust is the main input; the AI's conviction in the news is the other part (see blendedScore in util.ts).
     const score = blendedScore(c.conviction, sourceTrust, p.trustWeight);
-    if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
+    if (score <= p.minScore) { reject(c, `score ${score.toFixed(2)} is not above minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
     if (!price) { reject(c, "no price available", score, sourceTrust, sourceKey); continue; }
