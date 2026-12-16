@@ -2,7 +2,6 @@ import Link from "next/link";
 import { getFamily, safe } from "../../../lib/metrics";
 import { familyStories, getDashboard, getRecentDryIdeas, STARTING_CAPITAL } from "../../../lib/insights";
 import EquityChart from "../../../components/EquityChart";
-import PreviewFrame from "../../../components/PreviewFrame";
 import { Delta, Empty, Kpi, Kpis, PageHeader, Panel, Pill } from "../../../components/ui";
 import { money, signedMoney, signedPct, tone, ymd } from "../../../components/format";
 import type { Rules } from "../../../lib/config";
@@ -63,10 +62,6 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
       <PageHeader title={f.name}
         sub={<>Prepared for {contact}. Your family holds <b>{f.share_pct}%</b> of Anchorline&apos;s news-driven pilot portfolio.</>}
         actions={<Link href="/family" className="btn sm">All families</Link>} />
-
-      <Panel flush title="Family view" sub="The same figures in the preview design, with this family's share.">
-        <PreviewFrame src={`/landing.html?embed=1#family/${f.id}`} title={`${f.name} — preview`} minHeight={400} />
-      </Panel>
 
       <section className="panel ow-hero fam-hero">
         <div>
