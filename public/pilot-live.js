@@ -164,13 +164,6 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
     function updateEquityInspector() {
       if (!document.getElementById('eq-insp-ticker')) return;
-      if (!holdingsLoaded) {
-        document.getElementById('eq-count-up').textContent = '…';
-        document.getElementById('eq-count-down').textContent = '…';
-        document.getElementById('eq-top-flyer').textContent = 'Loading…';
-        document.getElementById('eq-deep-diver').textContent = 'Loading…';
-        return;
-      }
       const visible = eqActiveSector === 'ALL' ? equities : equities.filter(e => e.sector === eqActiveSector);
       const eq = visible.find(e => e.ticker === eqSelectedTicker) || visible[0];
       if (!eq) {
@@ -319,19 +312,13 @@ function isLightMode(){return document.documentElement.classList.contains("light
       if (el !== eqCanvas) {
         eqCanvas = el;
         eqCtx = eqCanvas.getContext('2d');
+        eqActiveSector = 'ALL';
         eqCanvas.addEventListener('mousemove', (e) => {
           const rect = eqCanvas.getBoundingClientRect();
           const mx = e.clientX - rect.left;
           const my = e.clientY - rect.top;
           let found = null;
-          if (!holdingsLoaded) {
-        document.getElementById('eq-count-up').textContent = '…';
-        document.getElementById('eq-count-down').textContent = '…';
-        document.getElementById('eq-top-flyer').textContent = 'Loading…';
-        document.getElementById('eq-deep-diver').textContent = 'Loading…';
-        return;
-      }
-      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
           for (const eq of visible) {
             if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 28) {
               found = eq.ticker;
@@ -347,14 +334,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
           const rect = eqCanvas.getBoundingClientRect();
           const mx = e.clientX - rect.left;
           const my = e.clientY - rect.top;
-          if (!holdingsLoaded) {
-        document.getElementById('eq-count-up').textContent = '…';
-        document.getElementById('eq-count-down').textContent = '…';
-        document.getElementById('eq-top-flyer').textContent = 'Loading…';
-        document.getElementById('eq-deep-diver').textContent = 'Loading…';
-        return;
-      }
-      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
           for (const eq of visible) {
             if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 30) {
               eqSelectedTicker = eq.ticker;
@@ -505,16 +485,15 @@ function isLightMode(){return document.documentElement.classList.contains("light
         eqSplashes = eqSplashes.filter(sp => sp.alpha > 0);
 
         // 6. Update & Render Rising Underwater Bubbles
-        if (!holdingsLoaded) {
-        document.getElementById('eq-count-up').textContent = '…';
-        document.getElementById('eq-count-down').textContent = '…';
-        document.getElementById('eq-top-flyer').textContent = 'Loading…';
-        document.getElementById('eq-deep-diver').textContent = 'Loading…';
-        return;
-      }
-      const visible = eqActiveSector === 'ALL'
+        const visible = eqActiveSector === 'ALL'
           ? equities
           : equities.filter(eq => eq.sector === eqActiveSector);
+        if (!holdingsLoaded) {
+          eqCtx.fillStyle = muted;
+          eqCtx.textAlign = 'center';
+          eqCtx.font = 'bold 11px "JetBrains Mono", monospace';
+          eqCtx.fillText('LOADING STOCKS…', w / 2, waterY - 22);
+        }
 
         visible.forEach(eq => {
           if (eq.pct < -0.3 && Math.random() < 0.06 && eq.screenY > waterY + 8) {
