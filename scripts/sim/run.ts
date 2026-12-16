@@ -260,26 +260,35 @@ async function main() {
     .then(() => "answered", (e: Error) => e.message);
   world.fail.geminiHang = 0;
   check("A hung AI call is cut off by its time limit instead of stalling the run", /timed out/.test(hung), hung);
-  // Trust-based sizing: every source starts at 1.0 with a $100 stake; the stake grows only as a source proves right.
-  const { stakeFor, TRUST_MIN, TRUST_MAX } = await import("@/lib/engine/util");
+  // Score tranches: size follows the buy score (0.5 x trust + 0.5 x conviction). Trust counts 0-2, so a proven source can lift a score above 1.
+  const { trancheFor, blendedScore, TRUST_MIN, TRUST_MAX } = await import("@/lib/engine/util");
   const { updatedTrust } = await import("@/lib/engine/learn");
-  const sp = { baseStakeUsd: 100, stakeTenfoldPerTrust: 0.5 };
-  check("Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5",
-    Math.round(stakeFor(1, sp)) === 100 && Math.round(stakeFor(1.5, sp)) === 1000 && Math.round(stakeFor(0.5, sp)) === 10,
-    `${stakeFor(0.5, sp).toFixed(0)} / ${stakeFor(1, sp).toFixed(0)} / ${stakeFor(1.5, sp).toFixed(0)} / ${stakeFor(2, sp).toFixed(0)}`);
+  const tierOf = (s: number) => trancheFor(s, 100_000).label;
+  check("Tranches: 0.75 → one share, 0.85 → $500, 1.00 → $1,000, 1.15 → 10% of funds",
+    tierOf(0.75) === "one share" && tierOf(0.85) === "$500" && tierOf(1.0) === "$1,000" && tierOf(1.15) === "10% of the portfolio",
+    [0.75, 0.85, 1.0, 1.15].map(s => `${s} → ${tierOf(s)}`).join(" · "));
+  check("Score uses trust up to 2: trust 1.5 with conviction 0.7 scores 1.10, trust 3 is clamped to 2",
+    Math.abs(blendedScore(0.7, 1.5, 0.5) - 1.1) < 1e-9 && Math.abs(blendedScore(0.7, 3, 0.5) - 1.35) < 1e-9,
+    `${blendedScore(0.7, 1.5, 0.5).toFixed(2)} / ${blendedScore(0.7, 3, 0.5).toFixed(2)}`);
   let hi = 1, lo = 1;
   for (let i = 1; i <= 30; i++) { hi = updatedTrust(hi, 20, i, i); lo = updatedTrust(lo, -20, i, 0); }
   const win1 = updatedTrust(1, 3, 1, 1), loss1 = updatedTrust(1, -3, 1, 0);
   check("Trust starts at 1, rises after a win, falls after a loss, and stays within 0–2",
     win1 > 1 && loss1 < 1 && hi <= TRUST_MAX && lo >= TRUST_MIN && hi > 1.8 && lo < 0.2,
     `one win → ${win1.toFixed(2)}, one loss → ${loss1.toFixed(2)}, 30 wins → ${hi.toFixed(2)}, 30 losses → ${lo.toFixed(2)}`);
-  const sized = all as unknown as { symbol: string; qty: number; entry_price: string | null; source_trust: number | null }[];
-  const value = (t: (typeof sized)[number]) => t.qty * Number(t.entry_price || 0);
-  const fresh = sized.filter(t => t.entry_price && Number(t.source_trust) <= 1.0001);
-  const proven = sized.filter(t => t.entry_price && Number(t.source_trust) > 1.05);
-  check("Every buy is one share, whatever the source's trust (no track record or proven)",
-    [...fresh, ...proven].length > 0 && [...fresh, ...proven].every(t => Number(t.qty) === 1),
-    [...fresh, ...proven].map(t => `${t.symbol} ${t.qty} sh (trust ${Number(t.source_trust).toFixed(2)})`).join(", ") || "none");
+  const buys = await q<{ symbol: string; qty: number; entry_price: string | null; conviction: number | null; source_trust: number | null }>(
+    "SELECT symbol, qty, entry_price, conviction, source_trust FROM trades WHERE entry_price IS NOT NULL AND conviction IS NOT NULL AND source_trust IS NOT NULL");
+  const [{ m: maxEquity }] = await q<{ m: string }>("SELECT MAX(equity)::text m FROM equity_snapshots");
+  const sizeChecks = buys.map(t => {
+    const score = blendedScore(Number(t.conviction), Number(t.source_trust), 0.5);
+    const price = Number(t.entry_price), qty = Number(t.qty), value = qty * price;
+    const tr = trancheFor(score, Number(maxEquity));
+    const ceiling = tr.shares !== undefined ? price : (tr.dollars ?? 0);
+    const ok = tr.shares !== undefined ? qty === 1 : qty >= 1 && value <= ceiling + 0.01;
+    return { ok, text: `${t.symbol} score ${score.toFixed(2)} → ${qty} sh ($${value.toFixed(0)}, tranche ${tr.label})` };
+  });
+  check("Every buy matches its score tranche (one share, $500, $1,000 or 10% of funds)",
+    sizeChecks.length > 0 && sizeChecks.every(x => x.ok), sizeChecks.map(x => x.text).join(", ") || "none");
   check("No calls escaped to the real internet", world.unmocked.length === 0, world.unmocked.slice(0, 5).join(", "));
 
   const incidents = await q<{ code: string; where_: string; severity: string; title: string; what: string; root_cause: string; next_steps: string[]; count: number; notified_at: string | null; detail: string }>("SELECT * FROM incidents ORDER BY first_seen");

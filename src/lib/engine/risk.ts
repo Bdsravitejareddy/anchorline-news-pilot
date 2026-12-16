@@ -176,9 +176,9 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
-    const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, trust: s.sourceTrust, params: p });
+    const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, score: s.score, params: p });
     if (size.qty < 1) { reject(s.c, size.why ?? "position too small", s.score, s.sourceTrust, s.sourceKey); continue; }
-    run.note(`size ${s.c.symbol}: ${size.qty} sh ≈ $${(size.qty * s.price).toFixed(0)} (stake $${size.stake.toFixed(0)} for ${s.sourceKey} trust ${s.sourceTrust.toFixed(2)})`);
+    run.note(`size ${s.c.symbol}: ${size.qty} sh ≈ $${(size.qty * s.price).toFixed(0)} (score ${s.score.toFixed(2)}, tranche ${size.tranche}, ${s.sourceKey} trust ${s.sourceTrust.toFixed(2)})`);
     committed += size.qty * s.price * 1.02;
     accepted.push({ ...s.c, price: s.price, qty: size.qty, score: s.score, sourceKey: s.sourceKey, sourceTrust: s.sourceTrust, assetName: s.assetName, cited: s.cited, equity });
   }

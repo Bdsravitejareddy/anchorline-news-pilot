@@ -23,8 +23,8 @@ export type RuleParams = {
   minAdvUsd: number;           // average daily traded value (20 days) needed to trade a stock
   maxAtrPct: number;           // a stock whose average daily range is wider than this would trigger the stop on noise
   minSourceWinRate: number;    // a source with 4+ closed trades and a lower win rate is ignored
-  // Position size grows with source trust (0..2, every source starts at 1): stake = baseStakeUsd x 10^((trust - 1) / stakeTenfoldPerTrust).
-  sharesPerTrade: number;      // whole shares bought per recommended stock (1 = one unit, whatever the source trust)
+  // Buy score = trustWeight x trust (0..2, every source starts at 1) + (1 - trustWeight) x conviction. Size follows the score's tranche (util.ts trancheFor).
+  sharesPerTrade: number;      // no longer used for sizing (size comes from the score tranche in util.ts trancheFor); kept for the record
   baseStakeUsd: number;        // $ per trade from a source at trust 1.0 (no longer used for sizing; kept for the record)
   stakeTenfoldPerTrust: number; // trust gain that multiplies the stake by 10 (0.5: trust 1.5 -> 10x, 2.0 -> 100x, capped by maxPositionPct)
 };

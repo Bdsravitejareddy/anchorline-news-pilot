@@ -4,12 +4,24 @@ import { env, nyDate } from "../config";
 import { alpaca } from "../alpaca";
 
 /**
- * The buy score: trustWeight × min(trust, 1) + (1 − trustWeight) × conviction, with trustWeight 0.5 (so trust × 0.5 +
- * conviction × 0.5). Trust above 1 does not add to the score; it only makes the position bigger (sizePosition).
+ * The buy score: trustWeight × trust + (1 − trustWeight) × conviction, with trustWeight 0.5 (so trust × 0.5 +
+ * conviction × 0.5). Trust runs 0..2, so a source that keeps being right can push its score above 1; that is what
+ * raises the size of its trades (see trancheFor).
  */
 export function blendedScore(conviction: number, trust: number, trustWeight: number): number {
-  const t = clamp(Math.min(trust, 1), 0, 1), w = clamp(trustWeight, 0, 1);
+  const t = clamp(trust, TRUST_MIN, TRUST_MAX), w = clamp(trustWeight, 0, 1);
   return w * t + (1 - w) * conviction;
+}
+
+/**
+ * Trade size by score (tranches). Returns how many shares, or dollars of the portfolio, to buy.
+ * 0.75-0.85: one share · 0.85-1.0: $500 · 1.0-1.15: $1,000 · 1.15 and above: 10% of the portfolio.
+ */
+export function trancheFor(score: number, equity: number): { shares?: number; dollars?: number; label: string } {
+  if (score < 0.85) return { shares: 1, label: "one share" };
+  if (score < 1.0) return { dollars: 500, label: "$500" };
+  if (score < 1.15) return { dollars: 1000, label: "$1,000" };
+  return { dollars: equity * 0.1, label: "10% of the portfolio" };
 }
 
 /** Defaults mirror the seeded rules row; used if a key is ever missing from rules.params. */
@@ -110,25 +122,31 @@ export function stakeFor(trust: number, p: Pick<RuleParams, "baseStakeUsd" | "st
 
 /**
  * Position sizing (pure). Returns a whole-share qty (0 = no trade, with `why`).
- * - qty = sharesPerTrade (one unit per recommended stock by default), whatever the source trust
+ * - size comes from the score's tranche (trancheFor): one share, $500, $1,000 or 10% of the portfolio
  * - hard cap = maxPositionPct - 1% headroom; budget = cash - minCash - pending buys - already committed this run (no margin, ever)
  * - price padded by 2% because market orders queued pre-open can gap up
  */
 export function sizePosition(a: {
-  equity: number; cash: number; pendingBuyValue: number; committedThisRun: number; price: number; trust: number; params: RuleParams;
-}): { qty: number; stake: number; capValue: number; budget: number; why?: string } {
+  equity: number; cash: number; pendingBuyValue: number; committedThisRun: number; price: number; score: number; params: RuleParams;
+}): { qty: number; stake: number; capValue: number; budget: number; tranche: string; why?: string } {
   const p = a.params;
-  const qty = Math.max(1, Math.round(p.sharesPerTrade));
-  const stake = qty * a.price;
+  const tr = trancheFor(a.score, a.equity);
   const capValue = Math.max(0, a.equity * (p.maxPositionPct - 1) / 100);
   const budget = a.cash - a.equity * (p.minCashPct / 100) - a.pendingBuyValue - a.committedThisRun;
   const limit = Math.min(capValue, budget);
   const padded = a.price * 1.02;
-  const base = { stake, capValue, budget };
+  const wanted = tr.shares !== undefined ? tr.shares * a.price : (tr.dollars ?? 0);
+  const stake = wanted;
+  const base = { stake, capValue, budget, tranche: tr.label };
   if (!(padded > 0)) return { qty: 0, ...base, why: "no price available" };
   if (limit <= 0) return { qty: 0, ...base, why: `insufficient free cash (budget $${budget.toFixed(0)})` };
-  if (qty * padded > limit) {
-    return { qty: 0, ...base, why: `${qty} share${qty === 1 ? "" : "s"} ($${(qty * a.price).toFixed(2)}) would exceed the ${p.maxPositionPct}% cap or the free cash` };
+  if (tr.shares !== undefined) {
+    if (padded > limit) return { qty: 0, ...base, why: `one share ($${a.price.toFixed(2)}) would exceed the ${p.maxPositionPct}% cap or the free cash` };
+    return { qty: 1, ...base };
+  }
+  const qty = Math.floor(Math.min(wanted, limit) / padded);
+  if (qty < 1) {
+    return { qty: 0, ...base, why: `the ${tr.label} tranche buys less than one share at $${a.price.toFixed(2)} (cap $${capValue.toFixed(0)}, free cash $${budget.toFixed(0)})` };
   }
   return { qty, ...base };
 }

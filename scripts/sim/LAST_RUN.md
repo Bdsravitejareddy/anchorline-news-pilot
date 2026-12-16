@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**41 of 41 checks passed.**
+**42 of 42 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -14,7 +14,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Scheduler at 13:40 NY runs midday_report | ran midday_report |
 | ✅ | Scheduler at 16:10 NY runs eod_report | ran eod_report |
 | ✅ | Scheduler at 16:20 NY runs inbox | ran inbox |
-| ✅ | Midday update and end-of-day report each sent once, listing the day's buys with their news | Anchorline midday update, Mon, Jan 11: 3 bought, 0 sold, equity $100,001.87 (+0.00% today) / Anchorline end-of-day report, Mon, Jan 11: 3 bought, 0 sold, equity |
+| ✅ | Midday update and end-of-day report each sent once, listing the day's buys with their news | Anchorline midday update, Mon, Jan 11: 3 bought, 0 sold, equity $100,014.83 (+0.01% today) / Anchorline end-of-day report, Mon, Jan 11: 3 bought, 0 sold, equity |
 | ✅ | Authenticated rule-change email is applied (cap → 5%) | maxPositionPct=5; reply: Re: New cap: 5% per stock |
 | ✅ | Spoofed email (fails DKIM/SPF/DMARC) changes nothing | {"handled":true,"markSeen":true} |
 | ✅ | Unknown sender cannot change rules | {"classification":"unauthorized","action_taken":"unauthorized: sender someone@example.org is not on the authorized list; no rule change; polite reply sent"} |
@@ -24,7 +24,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | A confirm reply applies exactly the proposed change | maxPositionPct=4; pending=confirmed |
 | ✅ | Personal newsletter: sender, subject and body are not stored or shown | stored rows with its content: 0; logged as 'ignored' |
 | ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k1:429, k2:200 |
-| ✅ | WAVE bought within the new 5% cap | 1 sh ≈ $61 |
+| ✅ | WAVE bought within the new 5% cap | 8 sh ≈ $488 |
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
@@ -37,28 +37,29 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
-| ✅ | No position above 10% of the $100k book | largest ≈ 0.07% |
-| ✅ | Cash never went negative | final cash $100005.70 |
+| ✅ | No position above 10% of the $100k book | largest ≈ 0.99% |
+| ✅ | Cash never went negative | final cash $100066.09 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
-| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached / [Anchorline alert] A run was cut off before it finished |
+| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
-| ✅ | Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5 | 10 / 100 / 1000 / 10000 |
+| ✅ | Tranches: 0.75 → one share, 0.85 → $500, 1.00 → $1,000, 1.15 → 10% of funds | 0.75 → one share · 0.85 → $500 · 1 → $1,000 · 1.15 → 10% of the portfolio |
+| ✅ | Score uses trust up to 2: trust 1.5 with conviction 0.7 scores 1.10, trust 3 is clamped to 2 | 1.10 / 1.35 |
 | ✅ | Trust starts at 1, rises after a win, falls after a loss, and stays within 0–2 | one win → 1.25, one loss → 0.75, 30 wins → 1.98, 30 losses → 0.02 |
-| ✅ | Every buy is one share, whatever the source's trust (no track record or proven) | NOVA 1 sh (trust 1.00), HLTH 1 sh (trust 1.00), ORBT 1 sh (trust 1.00), WAVE 1 sh (trust 1.00), LATE 1 sh (trust 1.37) |
+| ✅ | Every buy matches its score tranche (one share, $500, $1,000 or 10% of funds) | HLTH score 0.85 → 6 sh ($438, tranche $500), NOVA score 0.88 → 9 sh ($459, tranche $500), LATE score 1.04 → 39 sh ($995, tranche $1,000), WAVE score 0.86 → 8 sh |
 | ✅ | No calls escaped to the real internet |  |
 
 ## Trades
 
 | Symbol | Qty | Entry | Status | Exit reason | P&L |
 |---|---|---|---|---|---|
-| NOVA | 1 | 51 | closed | take_profit | 4.08 |
-| HLTH | 1 | 73 | closed | deadline | 1.38 |
+| NOVA | 9 | 51 | closed | take_profit | 36.72 |
+| HLTH | 6 | 73 | closed | deadline | 8.28 |
 | ORBT | 1 | 41 | closed | stop_loss | -1.72 |
-| WAVE | 1 | 61 | closed | deadline | 1.73 |
-| LATE | 1 | 25.5 | closed | pilot_end | 0.23 |
+| WAVE | 8 | 61 | closed | deadline | 13.84 |
+| LATE | 39 | 25.5 | closed | pilot_end | 8.97 |
 
-Total realised P&L: $5.70; final simulated cash $100005.70.
+Total realised P&L: $66.09; final simulated cash $100066.09.
 
 ## Problems the system logged (as the operator sees them on /health)
 

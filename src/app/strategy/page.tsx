@@ -126,16 +126,16 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
           <ol className="sx-steps">
             <li><b>Read the news.</b> Every run pulls fresh items from {d.sources.filter(s => s.weight > 0).length} sources (SEC 8-Ks, newswires, Fed, Google Alerts){d.sources.some(s => s.weight === 0) ? `; muted: ${d.sources.filter(s => s.weight === 0).map(s => s.key).join(", ")}` : ""}.</li>
             <li><b>AI proposes ideas.</b> Gemini looks for specific company events likely to lift a stock within the holding window, cites the news, and gives a calibrated conviction (0–1).</li>
-            <li><b>Decide on the news.</b> score = {Math.round(p.trustWeight * 100)}% source trust (capped at 1) + {Math.round((1 - p.trustWeight) * 100)}% AI conviction (trust = learned trust × manual weight, 0–2, every source starts at 1). Ideas need <b>score of at least {p.minScore}</b>, so the news itself must convince; a source that has led us wrong needs stronger news.</li>
+            <li><b>Decide on the news.</b> score = {Math.round(p.trustWeight * 100)}% source trust (0–2, rises as the source proves right) +{Math.round((1 - p.trustWeight) * 100)}% AI conviction (trust = learned trust × manual weight, 0–2, every source starts at 1). Ideas need <b>score of at least {p.minScore}</b>, so the news itself must convince; a source that has led us wrong needs stronger news.</li>
             <li><b>Hard checks.</b> Long-only, listed US stocks ≥ ${p.minPrice}, the cited news must name the company, not already held, not blocked, and must pass the standing instructions (compliance check fails closed).</li>
-            <li><b>Size by trust.</b> Best scores first; ${p.baseStakeUsd} for a source at trust 1.0, ×10 for every +{p.stakeTenfoldPerTrust} of trust it earns (less below 1.0), whole shares, never above {p.maxPositionPct}% per stock, keeping {p.minCashPct}% cash. At most {p.maxNewTradesPerRun} new trades per run and {p.maxOpenPositions} open.</li>
+            <li><b>Size by score (tranches).</b> Best scores first: 0.75–0.84 buys one share, 0.85–0.99 buys $500, 1.00–1.14 buys $1,000, 1.15 and above buys 10% of the portfolio. Whole shares, never above {p.maxPositionPct}% per stock, keeping {p.minCashPct}% cash. At most {p.maxNewTradesPerRun} new trades per run and {p.maxOpenPositions} open.</li>
             <li><b>Protect &amp; exit.</b> Bracket order with stop-loss −{p.stopLossPct}% and take-profit +{p.takeProfitPct}%; sold by trading day {p.maxHoldTradingDays} at the latest.</li>
             <li><b>Learn.</b> After each exit, the cited source&apos;s learned trust moves with the trade&apos;s alpha vs SPY.</li>
           </ol>
           <dl className="dl sx-dl">
             <dt>Trading</dt><dd>{p.tradingPaused ? <Pill tone="warn">Paused</Pill> : <Pill tone="pos">Active</Pill>} {live ? "live paper orders" : `dry run until ${env.pilotStart()}`}</dd>
             <dt>Buy bar</dt><dd>at least {p.minScore} (trust {Math.round(p.trustWeight * 100)}% + conviction {Math.round((1 - p.trustWeight) * 100)}%)</dd>
-            <dt>Shares per trade / max size</dt><dd>{p.sharesPerTrade} share{p.sharesPerTrade === 1 ? "" : "s"} per recommended stock / {pct(p.maxPositionPct, 1)} of equity</dd>
+            <dt>Tranches / max size</dt><dd>score 0.75+ one share · 0.85+ $500 · 1.00+ $1,000 · 1.15+ 10% of funds / {pct(p.maxPositionPct, 1)} of equity per stock</dd>
             <dt>Cash floor</dt><dd>{pct(p.minCashPct, 0)}</dd>
             <dt>New trades per run</dt><dd>{p.maxNewTradesPerRun}</dd>
             <dt>Max open positions</dt><dd>{p.maxOpenPositions}</dd>
