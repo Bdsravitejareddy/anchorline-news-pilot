@@ -288,6 +288,10 @@ body{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:100
 #equity-altitude .eq-copy{font-size:11px;line-height:1.25;margin:2px 0}
 @media(max-width:720px){.pilot-top{flex-wrap:wrap;gap:4px}.pilot-nav{order:3;width:100%}.pilot-brand small{display:none}.pilot-header{gap:4px}.pagehead p{font-size:10px}.pagehead>.chip{display:none}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.metric:nth-child(3){border-right:0}.pane-tabs>button{display:none}.paneSelect{display:block}.allocationViz{display:none}.familyDesk{display:block}#equity-altitude .eq-intro{display:none}#equity-altitude>.mx-auto>div:first-child{padding:5px 7px}#equity-altitude .eq-sector-btn,#equity-altitude .eq-regime button{padding:3px 4px;font-size:9px}#equity-altitude .eq-inspector{font-size:10px}#equity-altitude .eq-inspector>div{gap:4px}#equity-altitude .eq-inspector>div>div:last-child{display:none}}
 @media(max-height:520px){.pilot-top{padding-block:5px}.metric small{display:none}.pilot-header{gap:4px}.pagehead h1{font-size:25px}.pagehead p,.eq-copy{display:none}.pilot-foot{display:none}#equity-altitude .eq-inspector{display:none}}
+.embed .pilot-top,.embed .pilot-foot{display:none!important}
+.embed .pilot-main{padding-top:0;grid-template-rows:auto auto auto}
+html.embed,html.embed body{height:auto!important;min-height:0!important;overflow:visible!important;display:block}
+.embed .pilot-body{overflow:visible!important}
 </style>
 </head>
 <body id="top" class="antialiased">
@@ -433,6 +437,8 @@ body{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;min-height:100
 
 
 <script>
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) document.documentElement.classList.add('embed');
 function isLightMode(){return document.documentElement.classList.contains("light-polarity");}
     const tickerNodes = new Map();
 
@@ -1183,11 +1189,17 @@ function mountFamilyDirectory(){
  ring.addEventListener('pointerover',event=>{const id=Number(event.target.dataset.family);if(id)showFamily(id);});
  ring.addEventListener('click',event=>{const id=Number(event.target.dataset.family);if(id)location.hash='family/'+id;});
 }
+const signedMoneyText=v=>v==null?'—':(v<0?'−':'+')+money(Math.abs(v),2);
+const signedPctText=v=>v==null?'—':(v<0?'−':'+')+Math.abs(v).toFixed(2)+'%';
 function family(n){
  const share=payments[n-1];
+ const real=window.pilotSummary?.families?.[n];
+ const port=window.pilotSummary?.portfolio;
  if(share===undefined)return families();
  const switcher='<label class="label" for="familySelect">Switch family</label><select class="control" id="familySelect">'+payments.map((_,i)=>'<option value="'+(i+1)+'"'+(n===i+1?' selected':'')+'>'+familyName(i+1)+'</option>').join('')+'</select>';
- return title(familyName(n),'A '+share+'% share of the Anchorline paper portfolio. All results reflect the same pilot period.','<div class="viewlinks">'+link('families','← All families')+switcher+'</div>')+metrics([['Share value',money(share*1000,2),'Paper allocation'],['Starting value',money(share*1000),share+'% of $100,000'],['Gain / loss','$0.00','0.00% return'],['Compared with SPY','+1.49%','Percentage point difference']])+panel('Your share over time',chart('percent','Family share'))+'<div class="grid even">'+panel('What happened this week',empty('No trades for this family’s share yet.'))+panel('How risk is managed',item('Position cap','At most 10% in one stock')+item('Cash floor','At least 10% held in cash')+item('Automatic exit','Stop loss at approximately −4%')+item('Holding limit','Close within three trading days'))+'</div>'+note('This allocation is simulated. No family savings are invested in the preview.');
+ return title(familyName(n),'A '+share+'% share of the Anchorline paper portfolio. All results reflect the same pilot period.','<div class="viewlinks">'+link('families','← All families')+switcher+'</div>')+metrics(real
+  ? [['Share value',money(real.value??0,2),'Paper allocation'],['Starting value',money(real.starting),share+'% of $100,000'],['Gain / loss',signedMoneyText(real.gain),signedPctText(port?.totalReturnPct)+' return'],['Compared with SPY',signedPctText(port?.alphaPct),'Percentage point difference']]
+  : [['Share value',money(share*1000,2),'Paper allocation'],['Starting value',money(share*1000),share+'% of $100,000'],['Gain / loss','$0.00','0.00% return'],['Compared with SPY','+1.49%','Percentage point difference']])+panel('Your share over time',chart('percent','Family share'))+'<div class="grid even">'+panel('What happened this week',empty('No trades for this family’s share yet.'))+panel('How risk is managed',item('Position cap','At most 10% in one stock')+item('Cash floor','At least 10% held in cash')+item('Automatic exit','Stop loss at approximately −4%')+item('Holding limit','Close within three trading days'))+'</div>'+note('This allocation is simulated. No family savings are invested in the preview.');
 }
 
 function owner(){
@@ -1513,9 +1525,31 @@ function mountPilotPaging(section){
  update();
 }
 
-window.addEventListener('hashchange',()=>renderPage());
-renderPage(true);
-
+const EMBED_PATHS={overview:'/',trades:'/trades',strategy:'/strategy',sources:'/sources',activity:'/activity',costs:'/costs',health:'/health',families:'/family',owner:'/anand'};
+function embedPath(hash){
+ const [target]=hash.slice(1).split('?');
+ const [route,key]=target.split('/');
+ if(route==='family'&&key)return '/family/'+key;
+ if(route==='idea')return '/trades';
+ return EMBED_PATHS[route]||'/';
+}
+function reportHeight(){ if(EMBED&&window.parent!==window) window.parent.postMessage({pilotHeight:document.documentElement.scrollHeight},'*'); }
+// Embedded in the app: links move the whole page to the app's real pages. Standalone: the preview's own routing.
+window.addEventListener('hashchange',()=>{
+ if(EMBED){ window.top.location.href=embedPath(location.hash); return; }
+ renderPage();
+});
+async function boot(){
+ if(EMBED){
+  try{ window.pilotSummary=await (await fetch('/api/pilot/summary',{cache:'no-store'})).json(); }catch(e){ window.pilotSummary=null; }
+ }
+ renderPage(true);
+ if(EMBED){
+  new ResizeObserver(reportHeight).observe(document.body);
+  reportHeight();
+ }
+}
+boot();
 </script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 
 const GROUPS = [
   { label: "Pilot", links: [
-    { href: "/overview", label: "Overview", ico: "◎" },
+    { href: "/", label: "Overview", ico: "◎" },
     { href: "/strategy", label: "Strategy", ico: "◈" },
     { href: "/trades", label: "Trades", ico: "⇄" },
     { href: "/sources", label: "Sources", ico: "◉" },
@@ -21,7 +21,7 @@ const GROUPS = [
 export default function Nav() {
   const path = usePathname() || "/";
   const isActive = (href: string) =>
-    href === "/overview" ? path === "/overview" : href === "/family" ? path.startsWith("/family") : path.startsWith(href);
+    href === "/" ? path === "/" : href === "/family" ? path.startsWith("/family") : path.startsWith(href);
   return (
     <>
       {GROUPS.map(g => (
