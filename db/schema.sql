@@ -100,9 +100,9 @@ CREATE TABLE IF NOT EXISTS families (
 );
 
 INSERT INTO rules (id, params) VALUES (1, '{
-  "maxPositionPct": 10, "targetPositionPct": 7, "minCashPct": 10, "maxOpenPositions": 10,
+  "maxPositionPct": 10, "targetPositionPct": 7, "minCashPct": 10, "maxOpenPositions": 30,
   "maxHoldTradingDays": 3, "stopLossPct": 4, "takeProfitPct": 8, "minScore": 0.55,
-  "maxNewTradesPerRun": 4, "allowShort": false, "minPrice": 5, "blockedSymbols": [], "blockedSectors": [],
+  "maxNewTradesPerRun": 20, "allowShort": false, "minPrice": 5, "blockedSymbols": [], "blockedSectors": [],
   "tradingPaused": false
 }') ON CONFLICT (id) DO NOTHING;
 
@@ -174,3 +174,16 @@ UPDATE rules SET params = params || '{"minScore": 0.55, "baseStakeUsd": 100, "st
   WHERE id = 1 AND EXISTS (SELECT 1 FROM sources WHERE trust_scale = 1);
 UPDATE sources SET trust = 1, trust_scale = 2, updated_at = now() WHERE trust_scale = 1;
 ALTER TABLE sources ALTER COLUMN trust_scale SET DEFAULT 2;
+
+-- With $100 starting stakes, the per-run and open-position limits no longer protect the account (the 10% cap, cash floor,
+-- stop-losses and loss halt do). One-time raise for existing databases, approved by the operator, guarded by rules.limits_rev.
+ALTER TABLE rules ADD COLUMN IF NOT EXISTS limits_rev INT NOT NULL DEFAULT 0;
+INSERT INTO interventions (action, detail, actor)
+  SELECT 'params', jsonb_build_object(
+      'summary', 'Max new trades per run raised to 20 and max open positions to 30: with $100 starting stakes these limits no longer protect the account, so good news is no longer left unbought.',
+      'maxNewTradesPerRun', jsonb_build_object('from', params->'maxNewTradesPerRun', 'to', 20),
+      'maxOpenPositions', jsonb_build_object('from', params->'maxOpenPositions', 'to', 30)),
+    'system (approved by the operator)'
+  FROM rules WHERE id = 1 AND limits_rev < 1;
+UPDATE rules SET params = params || '{"maxNewTradesPerRun": 20, "maxOpenPositions": 30}'::jsonb, limits_rev = 1, updated_at = now()
+  WHERE id = 1 AND limits_rev < 1;

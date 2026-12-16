@@ -44,7 +44,9 @@ function ensureSchema(): Promise<void> {
             AND EXISTS (SELECT 1 FROM information_schema.columns
                         WHERE table_schema = 'public' AND table_name = 'trades' AND column_name = 'horizon_days')
             AND EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND table_name = 'sources' AND column_name = 'trust_scale') AS ok`
+                        WHERE table_schema = 'public' AND table_name = 'sources' AND column_name = 'trust_scale')
+            AND EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = 'public' AND table_name = 'rules' AND column_name = 'limits_rev') AS ok`
       )) as { ok: boolean }[];
       if (row?.ok) return;
       for (const stmt of statements(SCHEMA_SQL)) await sql.query(stmt);

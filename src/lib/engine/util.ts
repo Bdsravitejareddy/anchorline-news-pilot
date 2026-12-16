@@ -5,9 +5,9 @@ import { alpaca } from "../alpaca";
 
 /** Defaults mirror the seeded rules row; used if a key is ever missing from rules.params. */
 export const DEFAULT_PARAMS: RuleParams = {
-  maxPositionPct: 10, targetPositionPct: 7, minCashPct: 10, maxOpenPositions: 10,
+  maxPositionPct: 10, targetPositionPct: 7, minCashPct: 10, maxOpenPositions: 30,
   maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.55,
-  maxNewTradesPerRun: 4, allowShort: false, minPrice: 5, blockedSymbols: [], blockedSectors: [],
+  maxNewTradesPerRun: 20, allowShort: false, minPrice: 5, blockedSymbols: [], blockedSectors: [],
   tradingPaused: false,
   dailyLossPct: 2, maxDrawdownPct: 8, cooldownDays: 7, minAdvUsd: 5_000_000, maxAtrPct: 5, minSourceWinRate: 0.25,
   baseStakeUsd: 100, stakeTenfoldPerTrust: 0.5,
