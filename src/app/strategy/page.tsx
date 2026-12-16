@@ -207,6 +207,20 @@ function insights(d: StrategyData, live: boolean, srcName: (k: string | null) =>
   } else {
     out.push(<Insight key="run" icon="◎">No trading run has analysed news yet; recommendations appear after the next morning or midday run.</Insight>);
   }
+  const nt = d.newsToday;
+  out.push(
+    <Insight key="news" icon="▤">
+      News today: <b>{nt.fetched}</b> items fetched{nt.bySource.length ? <> ({nt.bySource.map(([k, c]) => `${srcName(k)} ${c}`).join(", ")})</> : null}; <b>{nt.unread}</b> not yet read by the AI.
+    </Insight>,
+  );
+  if (d.run?.batches?.length) {
+    out.push(
+      <Insight key="batches" icon="▤">
+        The latest run read its items in {d.run.batches.length} batch{d.run.batches.length === 1 ? "" : "es"}:{" "}
+        {d.run.batches.map((b, i) => `batch ${i + 1} ${b.status === "read" ? `${b.candidates} idea${b.candidates === 1 ? "" : "s"}` : b.status}`).join("; ")}.
+      </Insight>,
+    );
+  }
   const top = d.recent.buckets[0];
   if (top) {
     const total = d.recent.buckets.reduce((s, b) => s + b[1], 0);

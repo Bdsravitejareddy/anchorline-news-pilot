@@ -254,6 +254,9 @@ Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best f
   }
   const candidates = [...bySymbol.values()].sort((a, b) => b.conviction - a.conviction);
   const noTradeReason = modelNoTrade && !candidates.length ? modelNoTrade : candidates.length ? null : "Model found no qualifying catalyst.";
-  run.note(`analysis: ${news.length} news items in ${chunks.length} batch(es) → ${candidates.length} candidates`, { macroNote, noTradeReason });
+  const batches = results.map(r => r.ok
+    ? { status: "read", candidates: (Array.isArray(r.raw.candidates) ? r.raw.candidates.length : 0), noTradeReason: typeof r.raw.no_trade_reason === "string" ? r.raw.no_trade_reason : null }
+    : { status: "deferred" in r ? "deferred" : "error", candidates: 0, noTradeReason: null });
+  run.note(`analysis: ${news.length} news items in ${chunks.length} batch(es) → ${candidates.length} candidates`, { macroNote, noTradeReason, batches });
   return { batch, candidates, macroNote, noTradeReason, sources };
 }

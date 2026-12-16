@@ -2,6 +2,8 @@
 import { q, one } from "./db";
 import { getRules, RULE_BOUNDS, type RuleParams, type Rules } from "./config";
 import { effectiveParams, clamp, dateStr } from "./engine/util";
+import { nyMidnight } from "./email/digest";
+import { nyDate } from "./config";
 
 export const TRADING_RUN_KINDS = ["morning", "midday", "afternoon", "manual"];
 
@@ -18,7 +20,9 @@ export type DecisionView = {
 export type RunView = {
   id: number; kind: string; started_at: string; finished_at: string | null; status: string; dry_run: boolean;
   newsCount: number | null; macroNote: string | null; noTradeReason: string | null; error: string | null;
+  batches: { status: string; candidates: number; noTradeReason: string | null }[] | null;
 };
+export type NewsToday = { fetched: number; unread: number; bySource: [string, number][] };
 export type PositionView = {
   id: number; symbol: string; status: string; qty: number; entry_price: number | null; deadline_date: string | null;
   stop_price: number | null; take_profit_price: number | null; catalyst: string; source_key: string | null; exit_reason: string | null;
@@ -28,7 +32,7 @@ export type InterventionView = { id: number; action: string; detail: Record<stri
 export type StrategyData = {
   rules: Rules; params: RuleParams; sources: SourceView[]; run: RunView | null; decisions: DecisionView[];
   earlier: { run: RunView; decisions: DecisionView[] } | null;
-  positions: PositionView[]; interventions: InterventionView[];
+  positions: PositionView[]; interventions: InterventionView[]; newsToday: NewsToday;
   recent: { runs: number; considered: number; accepted: number; buckets: [string, number][]; topSource: { key: string; n: number; of: number } | null };
   errors: string[];
 };
@@ -105,6 +109,7 @@ export async function getStrategyData(): Promise<StrategyData> {
       id: row.id, kind: row.kind, started_at: String(row.started_at), finished_at: row.finished_at ? String(row.finished_at) : null,
       status: row.status, dry_run: !!row.dry_run, newsCount: m ? Number(m[1]) : null,
       macroNote: an?.data?.macroNote ?? null, noTradeReason: an?.data?.noTradeReason ?? noTrade?.msg ?? null, error: row.error ?? null,
+      batches: Array.isArray(an?.data?.batches) ? an!.data.batches : null,
     };
   };
   const loadDecisions = async (runId: number): Promise<DecisionView[]> => {
@@ -131,6 +136,18 @@ export async function getStrategyData(): Promise<StrategyData> {
     const rank = { bought: 0, would_buy: 1, rejected: 2 } as const;
     return out.sort((a, b) => rank[a.verdict] - rank[b.verdict] || (b.score ?? -1) - (a.score ?? -1));
   };
+
+  const newsToday = await safe("news today", (async (): Promise<NewsToday> => {
+    const since = nyMidnight(nyDate());
+    const rows = await q<{ source_key: string; fetched: number; unread: number }>(
+      `SELECT source_key, count(*)::int AS fetched, count(*) FILTER (WHERE NOT analyzed)::int AS unread
+         FROM news_items WHERE fetched_at >= $1 GROUP BY source_key ORDER BY 2 DESC`, [since]);
+    return {
+      fetched: rows.reduce((s, r) => s + Number(r.fetched), 0),
+      unread: rows.reduce((s, r) => s + Number(r.unread), 0),
+      bySource: rows.map(r => [r.source_key, Number(r.fetched)] as [string, number]),
+    };
+  })(), { fetched: 0, unread: 0, bySource: [] });
 
   const run = runRow ? toRun(runRow) : null;
   const decisions = run ? await loadDecisions(run.id) : [];
@@ -164,6 +181,7 @@ export async function getStrategyData(): Promise<StrategyData> {
   const runsN = new Set(recentDecisions.map(d => d.run_id)).size;
 
   return {
+    newsToday,
     rules, params, sources, run, decisions, earlier,
     positions: positions.map(p => ({ ...p, qty: Number(p.qty), entry_price: n(p.entry_price), stop_price: n(p.stop_price),
       take_profit_price: n(p.take_profit_price), deadline_date: dateStr(p.deadline_date) })),
