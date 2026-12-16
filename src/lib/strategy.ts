@@ -129,7 +129,7 @@ export async function getStrategyData(): Promise<StrategyData> {
       ? await safe("news", q<CitedNews>("SELECT id, url, headline, source_key, published_at FROM news_items WHERE id = ANY($1::int[])", [ids]), [] as CitedNews[])
       : [];
     const newsMap = new Map(news.map(x => [x.id, x]));
-    const out = rows.map(r => {
+    const out = unique.map(r => {
       const cited = ((r.news_ids || []) as number[]).map(id => newsMap.get(id)).filter((x): x is CitedNews => !!x);
       const key: string | null = r.source_key ?? deriveSource(cited, srcMap);
       const src = key ? srcMap.get(key) : undefined;

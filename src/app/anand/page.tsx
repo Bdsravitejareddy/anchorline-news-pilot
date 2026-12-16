@@ -23,6 +23,9 @@ export default async function OwnerSummary() {
   const big = largestPosition(d);
   const highlights = buildInsights(d, 6).filter(i => i.key !== "cost" && i.key !== "empty").slice(0, 3);
 
+  const queuedCount = d.trades.filter(t => t.status === "pending").length;
+  const queuedSymbols = d.trades.filter(t => t.status === "pending").map(t => t.symbol);
+
   return (
     <>
       <PageHeader title="Owner summary" sub="The $100,000 paper pilot at a glance — for Mr Anand." />
@@ -40,12 +43,12 @@ export default async function OwnerSummary() {
 
       <Kpis>
         <Kpi label="vs the market (SPY)" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
-          foot={o?.spyReturnPct != null ? `SPY ${signedPct(o.spyReturnPct)} since our first trade` : o?.investedFrom == null ? "Nothing invested yet, so nothing to compare: the comparison starts with our first trade" : "Compared from the first trading day"} />
+          foot={o?.spyReturnPct != null ? `SPY ${signedPct(o.spyReturnPct)} since our first fill` : o?.investedFrom == null ? "Starts once the first queued buy fills" : "Compared from the first trading day"} />
         <Kpi label="Completed trades" value={`${s?.closed ?? 0} / ${TARGET_TRADES}`} meter={((s?.closed ?? 0) / TARGET_TRADES) * 100}
-          foot={`${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
+          foot={`${s?.open ?? 0} held · ${queuedCount} queued · ${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
         <Kpi label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"} foot={s?.closed ? `${s.wins} of ${s.closed} made money` : "No closed trades yet"} />
-        <Kpi label="Biggest risk today" value={big ? pct(big.weightPct, 1) : "None"}
-          foot={big ? `${big.symbol} — cap is ${o?.rules?.params.maxPositionPct ?? 10}% per stock` : "No money in any single stock"} />
+        <Kpi label="Biggest risk today" value={big ? pct(big.weightPct, 1) : queuedCount ? `${queuedCount} queued` : "None"}
+          foot={big ? `${big.symbol} — cap is ${o?.rules?.params.maxPositionPct ?? 10}% per stock` : queuedCount ? `Waiting for market open (${queuedSymbols.slice(0, 4).join(", ")}${queuedSymbols.length > 4 ? "…" : ""}) — not filled yet` : "No open or queued stock exposure"} />
       </Kpis>
 
       <div className="cols cols-21">

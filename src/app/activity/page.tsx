@@ -30,11 +30,16 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const ins: { tone: "pos" | "neg" | "warn" | "info" | ""; text: ReactNode }[] = [];
   const dayAgo = Date.now() - 864e5;
   const recent = r.filter(x => x.started_at && Date.parse(x.started_at) > dayAgo);
-  const errs = recent.filter(x => x.status === "error" || x.status === "timeout").length;
+  const failed = recent.filter(x => x.status === "error" || x.status === "timeout").length;
+  const withWarnings = recent.filter(x =>
+    x.status === "ok" &&
+    (x.log || []).some(l => /error|fail|timeout|timed out|deferred/i.test(`${l.msg ?? ""} ${JSON.stringify(l.data ?? "")}`)),
+  ).length;
+  const clean = Math.max(0, recent.length - failed - withWarnings);
   if (r.length) {
     const last = r[0];
     ins.push({ tone: last.status === "error" || last.status === "timeout" ? "neg" : last.status === "running" ? "warn" : "pos", text: <>Last run: <b>{KIND_LABEL[last.kind] ?? last.kind}</b> at {timeIST(last.started_at)} — {last.status === "ok" ? "completed fine" : last.status}{last.dry_run ? " (dry run)" : ""}.</> });
-    ins.push({ tone: errs ? "warn" : "", text: <><b>{recent.length}</b> run{recent.length === 1 ? "" : "s"} in the last 24h{errs ? <>, <b>{errs}</b> with errors</> : ", none failed"}.</> });
+    ins.push({ tone: failed ? "neg" : withWarnings ? "warn" : "pos", text: <>Last 24h: <b>{clean}</b> completed cleanly, <b>{withWarnings}</b> completed with warnings/partial errors, <b>{failed}</b> failed.</> });
   } else {
     ins.push({ tone: "info", text: <>No automated runs recorded yet.</> });
   }

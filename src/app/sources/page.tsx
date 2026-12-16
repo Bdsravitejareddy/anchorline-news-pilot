@@ -82,7 +82,7 @@ function SourceCard({ s, color, hasWeight }: { s: SourceRow; color: string; hasW
         {s.news24h > 0 ? <Pill tone="pos" title="items fetched in the last 24h">{s.news24h} new · 24h</Pill> : <Pill tone="muted">quiet · 24h</Pill>}
       </div>
       <div className="pa-trust">
-        <div><span className="pa-k">Learned trust</span><ScoreBar value={s.trust} /></div>
+        <div><span className="pa-k">{s.trades > 0 ? "Learned trust" : "Starting score (0 trades)"}</span><ScoreBar value={s.trust} /></div>
         <div>
           <span className="pa-k">Manual weight</span>
           <span className="pa-v">×{s.manualWeight.toFixed(2)}{weighted ? <Pill tone={s.manualWeight > 1 ? "info" : s.manualWeight === 0 ? "neg" : "warn"}>{s.manualWeight > 1 ? "boosted" : s.manualWeight === 0 ? "muted" : "dampened"}</Pill> : null}</span>

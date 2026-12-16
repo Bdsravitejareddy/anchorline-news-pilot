@@ -47,6 +47,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
     return `/trades${qs ? `?${qs}` : ""}`;
   };
   const match = (sym: string) => !query || sym.toUpperCase().includes(query);
+  const shownOpen = openPositions.filter(r => match(r.symbol));
   const shownTrades = trades.filter(t => match(t.symbol) && (status === "all" || t.status === status));
   const shownIdeas = ideas.filter(d => match(d.symbol));
 
@@ -87,19 +88,19 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
       </Kpis>
       </div>
 
-      <Panel flush title="Open & queued positions" sub="Each position is sold by its deadline, at its stop-loss, or at its take-profit — whichever comes first">
-        {openPositions.length ? (
+      <Panel flush title={`Open & queued positions${query ? ` (matching “${query}”: ${shownOpen.length})` : ""}`} sub="Each position is sold by its deadline, at its stop-loss, or at its take-profit — whichever comes first">
+        {shownOpen.length ? (
           <div className="scroll-x">
             <table className="tbl">
               <thead>
                 <tr><th>Stock</th><th>Why we bought</th><th className="num">Entry</th><th className="num">P&amp;L now</th><th className="num">Weight</th><th>Sell by</th><th className="num">Stop / target</th></tr>
               </thead>
               <tbody>
-                {openPositions.map(r => (
+                {shownOpen.map(r => (
                   <tr key={r.symbol}>
                     <td>
                       {r.tradeId ? <Link href={`/trades/${r.tradeId}`} className="sym">{r.symbol}</Link> : <span className="sym">{r.symbol}</span>}
-                      {r.status === "pending" ? <span className="sub"><Pill tone="warn">pending</Pill></span> : null}
+                      {r.status === "pending" ? <span className="sub"><Pill tone="warn">Queued</Pill></span> : <span className="sub"><Pill tone="info">Held</Pill></span>}
                     </td>
                     <td className="ov-why">{r.catalyst ? shortText(r.catalyst, 70) : <span className="muted">—</span>}</td>
                     <td className="num">{price(r.entry)}<span className="sub">{r.qty ?? "—"} sh</span></td>
@@ -115,7 +116,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
             </table>
           </div>
         ) : (
-          <div className="ov-pad"><Empty>No open or queued positions right now.</Empty></div>
+          <div className="ov-pad"><Empty>{query ? `No open or queued positions match “${query}”.` : "No open or queued positions right now."}</Empty></div>
         )}
       </Panel>
 
@@ -170,7 +171,7 @@ function TradesTable({ trades, status, query }: { trades: Trade[]; status: Filte
                   <Link href={`/trades/${t.id}`} className="sym pa-stretch">{t.symbol}</Link>
                   <span className="sub">{t.catalyst}</span>
                 </td>
-                <td><Pill tone={tradeStatusTone(t.status)}>{t.status === "closed" ? "completed" : t.status}</Pill></td>
+                <td><Pill tone={tradeStatusTone(t.status)}>{t.status === "closed" ? "Closed" : t.status === "open" ? "Held" : t.status === "pending" ? "Queued" : "Cancelled"}</Pill></td>
                 <td className="pa-nowrap">{dayNY(t.entry_at ?? t.created_at)}<span className="sub">{timeNY(t.entry_at ?? t.created_at).split(", ")[1] ?? ""}</span></td>
                 <td className="num">{price(t.entry_price)} → {t.exit_price !== null ? price(t.exit_price) : <span className="muted">…</span>}<span className="sub">{t.qty} sh</span></td>
                 <td className="num"><Delta n={t.pnl}>{signedMoney(t.pnl, true)}</Delta><span className="sub"><Delta n={t.return_pct}>{signedPct(t.return_pct)}</Delta></span></td>

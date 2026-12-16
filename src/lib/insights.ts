@@ -245,13 +245,15 @@ export async function getDashboard(): Promise<Dashboard> {
 export function statusSentence(d: Dashboard): string {
   const { clock } = d;
   const paused = d.overview?.rules?.params.tradingPaused;
-  const open = d.open.length;
+  const held = d.overview?.stats?.open ?? d.open.filter(x => x.status === "open").length;
+  const queued = d.overview?.stats?.pending ?? d.open.filter(x => x.status === "pending").length;
+  const closed = d.overview?.stats?.closed ?? 0;
   let s: string;
   if (paused) s = "New trading is paused by the investment head; open positions are still managed.";
   else if (clock.phase === "before")
     s = `Dry run — the pilot starts ${dayLabel(clock.start)}${clock.daysUntilStart > 0 ? ` (in ${plural(clock.daysUntilStart, "day")})` : ""}. The system runs on schedule but places no orders.`;
   else if (clock.phase === "after") s = `The pilot finished on ${dayLabel(clock.end)}.`;
-  else s = `Trading day ${clock.dayNumber} of ${clock.totalDays} · ${plural(open, "position")} open · ${plural(clock.tradingDaysLeft, "trading day")} left.`;
+  else s = `Trading day ${clock.dayNumber} of ${clock.totalDays} · ${queued} queued · ${held} held · ${closed} closed · ${plural(clock.tradingDaysLeft, "trading day")} left.`;
   if (!d.overview && !d.trades.length) s = "Live data isn't connected yet — numbers will appear once the database and broker are reachable.";
   return s;
 }
@@ -434,9 +436,11 @@ export function familyStories(trades: Trade[], ideas: DryIdea[], k: number, days
       };
     }
     return {
-      key: `t${t.id}`, title: t.status === "pending" ? `${t.symbol}: buying` : `${t.symbol}: holding`, when: nyDay(t.entry_at ?? t.created_at),
-      body: `We ${t.status === "pending" ? "are buying" : "bought"} ${t.symbol} after the news that ${news}. It will be sold within a few days at the latest, with a safety stop in place.`,
-      result: null, tone: "info",
+      key: `t${t.id}`, title: t.status === "pending" ? `${t.symbol}: queued for market open` : `${t.symbol}: held`, when: nyDay(t.entry_at ?? t.created_at),
+      body: t.status === "pending"
+        ? `A buy order for ${t.symbol} is queued for the next US market open (not filled yet) after the news that ${news}. Once filled, it will be sold within a few days with a safety stop in place.`
+        : `We bought ${t.symbol} after the news that ${news}. It will be sold within a few days at the latest, with a safety stop in place.`,
+      result: null, tone: t.status === "pending" ? "warn" : "info",
     };
   });
   if (!stories.length) {

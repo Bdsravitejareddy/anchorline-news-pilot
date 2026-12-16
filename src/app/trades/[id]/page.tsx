@@ -25,7 +25,7 @@ async function TradeView({ id }: { id: number }) {
   if (error) return <><PageHeader title={`Trade #${id}`} actions={<Back />} /><Empty error={error}>This trade could not be loaded right now.</Empty></>;
   if (!data) notFound();
   const { trade: t, evidence, run, minScore, sourceName } = data;
-  const sc = t.conviction !== null && t.source_trust !== null ? t.conviction * t.source_trust : null;
+  const sc = t.conviction !== null && t.source_trust !== null ? t.source_trust * 0.5 + t.conviction * 0.5 : null;
   const done = t.status === "closed";
 
   const ins: { tone: "pos" | "neg" | "warn" | "info" | ""; text: ReactNode }[] = [];
@@ -35,13 +35,14 @@ async function TradeView({ id }: { id: number }) {
   } else if (t.status === "open") {
     ins.push({ tone: "info", text: <>Position is <b>open</b>. It will be sold automatically at {price(t.take_profit_price)} (target), {price(t.stop_price)} (stop), or by <b>{ymd(t.deadline_date)}</b> at the latest.</> });
   } else if (t.status === "pending") {
-    ins.push({ tone: "warn", text: <>The buy order is placed but <b>not filled yet</b>; unfilled orders are cancelled automatically.</> });
+    ins.push({ tone: "warn", text: <>This buy order is <b>queued for the US market open</b> and has <b>not filled yet</b>; unfilled orders are cancelled automatically.</> });
   } else if (t.status === "cancelled") {
     ins.push({ tone: "", text: <>This order was <b>cancelled</b> before it filled — no money was at risk.</> });
   }
-  if (sc !== null) ins.push({ tone: "", text: <>The AI rated the news <b>{fmtScore(t.conviction)}</b> conviction; with {sourceName ?? t.source_key ?? "the source"} trusted at <b>{fmtScore(t.source_trust)}</b>, the score was <b>{sc.toFixed(2)}</b>{minScore !== null ? <> vs a {minScore.toFixed(2)} bar</> : null}.</> });
+  if (sc !== null) ins.push({ tone: "", text: <>Model confidence <b>{fmtScore(t.conviction)}</b> + source trust <b>{fmtScore(t.source_trust)}</b> ({sourceName ?? t.source_key ?? "lead source"}) → blended score <b>{sc.toFixed(2)}</b>{minScore !== null ? <> (passing bar {minScore.toFixed(2)})</> : null}.</> });
 
-  const statusPill = <Pill tone={tradeStatusTone(t.status)}>{t.status === "closed" ? "completed" : t.status}</Pill>;
+  const statusLabel = t.status === "closed" ? "Closed" : t.status === "open" ? "Held" : t.status === "pending" ? "Queued" : "Cancelled";
+  const statusPill = <Pill tone={tradeStatusTone(t.status)}>{statusLabel}</Pill>;
   return (
     <>
       <PageHeader

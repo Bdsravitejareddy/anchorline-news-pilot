@@ -19,9 +19,9 @@ function isLightMode(){return document.documentElement.classList.contains("light
       }
       const segment = equities.map((eq, index) => `
         <span class="inline-flex items-center gap-2 px-6 border-r border-hair">
-          <span class="text-mut">${eq.ticker} · ${eq.sector}</span>
+          <span class="text-mut">${eq.ticker} · ${eq.statusLabel === 'BUY PENDING' ? 'QUEUED' : eq.statusLabel || eq.sector}</span>
           <strong class="text-[var(--text-primary)]" data-holding-price="${index}">${formatTickerPrice(eq.price)}</strong>
-          <span class="border border-hair px-1.5 py-0.2 text-[10px]" data-holding-change="${index}">${formatTickerChange(eq.pct)}</span>
+          <span class="border border-hair px-1.5 py-0.2 text-[10px]" data-holding-change="${index}">${eq.uninvested ? '0.00% (QUEUED)' : formatTickerChange(eq.pct)}</span>
         </span>
       `).join('');
       // Populate once so price updates leave the scrolling animation in place.
@@ -187,7 +187,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
       const visible = eqActiveSector === 'ALL'
         ? equities
         : equities.filter(e => e.sector === eqActiveSector);
-      const up = visible.filter(e => e.pct >= 0);
+      const up = visible.filter(e => e.pct > 0);
       const down = visible.filter(e => e.pct < 0);
 
       document.getElementById('eq-count-up').textContent = up.length;
@@ -200,8 +200,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const sorted = [...visible].sort((a, b) => b.pct - a.pct);
         const top = sorted[0];
         const bot = sorted[sorted.length - 1];
-        document.getElementById('eq-top-flyer').textContent = `${top.ticker} ${top.pct >= 0 ? '+' : ''}${top.pct.toFixed(1)}%`;
-        document.getElementById('eq-deep-diver').textContent = `${bot.ticker} ${bot.pct >= 0 ? '+' : ''}${bot.pct.toFixed(1)}%`;
+        document.getElementById('eq-top-flyer').textContent = top.pct > 0 ? `${top.ticker} +${top.pct.toFixed(1)}%` : '— (flat)';
+        document.getElementById('eq-deep-diver').textContent = bot.pct < 0 ? `${bot.ticker} ${bot.pct.toFixed(1)}%` : '— (flat)';
       }
     }
 

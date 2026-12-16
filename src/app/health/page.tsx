@@ -37,13 +37,22 @@ function Incident({ i }: { i: IncidentRow }) {
 }
 
 export default async function HealthPage() {
-  const [inc, runs] = await Promise.all([
+  const [inc, runs, backlog] = await Promise.all([
     safe(() => recentIncidents(72, 50)),
     safe(() => q<LastRun>(`SELECT DISTINCT ON (kind) kind, status, started_at, error FROM runs ORDER BY kind, started_at DESC`)),
+    safe(() => q<{ unread: number; total24h: number }>(
+      `SELECT count(*) FILTER (WHERE NOT analyzed)::int AS unread, count(*)::int AS total24h
+         FROM news_items WHERE fetched_at > now() - interval '24 hours'`,
+    )),
   ]);
   const checks = CHECKS.map(c => ({ ...c, pass: c.ok() }));
   const critical = (inc.data ?? []).filter(i => i.severity === "critical");
   const lastErr = (runs.data ?? []).filter(r => r.status === "error" || r.status === "timeout");
+  const unreadNews = Number(backlog.data?.[0]?.unread ?? 0);
+  const totalNews24h = Number(backlog.data?.[0]?.total24h ?? 0);
+  const lastAnalysis = (runs.data ?? [])
+    .filter(r => ["morning", "midday", "afternoon"].includes(r.kind) && r.status === "ok")
+    .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0] ?? null;
   return (
     <>
       <PageHeader title="System health"
@@ -58,6 +67,8 @@ export default async function HealthPage() {
         </p>
         <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
           {checks.map(c => <li key={c.label}>{c.pass ? "✓" : "✗"} {c.label}{c.pass ? "" : <span className="muted"> — {c.fix}</span>}</li>)}
+          <li>News backlog (last 24h): <b>{unreadNews}</b> unread of {totalNews24h} fetched {unreadNews > 100 ? <Pill tone="warn">waiting for next run</Pill> : <Pill tone="pos">caught up</Pill>}</li>
+          <li>Last successful analysis run: {lastAnalysis ? <><b>{lastAnalysis.kind}</b> · {timeBoth(lastAnalysis.started_at)}</> : <span className="muted">none yet</span>}</li>
         </ul>
       </Panel>
       <div style={{ height: 16 }} />

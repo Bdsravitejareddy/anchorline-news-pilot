@@ -55,6 +55,7 @@ export default async function StrategyPage() {
 function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boolean }) {
   const p = d.params;
   const srcName = (k: string | null) => (k ? d.sources.find(s => s.key === k)?.name ?? k : "—");
+  const pendingSyms = new Set(d.positions.filter(x => x.status === "pending").map(x => x.symbol));
   const accepted = d.decisions.filter(x => x.verdict !== "rejected");
   const rejected = d.decisions.filter(x => x.verdict === "rejected");
 
@@ -74,15 +75,15 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
         {d.run?.noTradeReason ? <p className="sx-note"><b>Model&apos;s no-trade reason:</b> {d.run.noTradeReason}</p> : null}
         {d.run && !d.decisions.length && !d.run.noTradeReason ? <Empty>This run produced no candidates.</Empty> : null}
         {!d.run ? <Empty>Once the morning or midday run has analysed the news, its ideas appear here.</Empty> : null}
-        {accepted.length ? <h3 className="sx-h3">Passed every check ({accepted.length})</h3> : null}
-        <div className="sx-cards">{accepted.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
+        {accepted.length ? <h3 className="sx-h3">Approved unique stocks ({accepted.length})</h3> : null}
+        <div className="sx-cards">{accepted.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} queued={pendingSyms.has(x.symbol)} srcName={srcName} />)}</div>
         {rejected.length ? <h3 className="sx-h3">Considered and rejected ({rejected.length})</h3> : null}
-        <div className="sx-cards">{rejected.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
+        <div className="sx-cards">{rejected.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} queued={false} srcName={srcName} />)}</div>
         {d.earlier ? (
           <>
             <h3 className="sx-h3">Most recent ideas — earlier run #{d.earlier.run.id} ({d.earlier.run.kind}{d.earlier.run.dry_run ? ", dry run" : ""}) · {timeBoth(d.earlier.run.started_at)}</h3>
             {d.earlier.run.macroNote ? <p className="sx-note"><b>Macro backdrop then:</b> {d.earlier.run.macroNote}</p> : null}
-            <div className="sx-cards">{d.earlier.decisions.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
+            <div className="sx-cards">{d.earlier.decisions.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} queued={pendingSyms.has(x.symbol)} srcName={srcName} />)}</div>
           </>
         ) : null}
       </Panel>
@@ -253,8 +254,8 @@ function insights(d: StrategyData, live: boolean, srcName: (k: string | null) =>
   return out;
 }
 
-function DecisionCard({ x, minScore, trustWeight, srcName }: { x: DecisionView; minScore: number; trustWeight: number; srcName: (k: string | null) => string }) {
-  const v = VERDICT[x.verdict];
+function DecisionCard({ x, minScore, trustWeight, queued, srcName }: { x: DecisionView; minScore: number; trustWeight: number; queued: boolean; srcName: (k: string | null) => string }) {
+  const v = x.verdict === "bought" && queued ? { label: "Queued", tone: "warn" as const } : VERDICT[x.verdict];
   const reason = x.reason ?? "";
   const twPct = Math.round(trustWeight * 100);
   const cwPct = Math.round((1 - trustWeight) * 100);

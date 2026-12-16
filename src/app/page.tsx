@@ -140,8 +140,8 @@ function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null
       </div>
 
       {report?.body ? (
-        <details className="tr-body-wrap" open>
-          <summary className="tr-summary-toggle">Read full daily report briefing</summary>
+        <details className="tr-body-wrap">
+          <summary className="tr-summary-toggle">Expand full daily report email</summary>
           <pre className="tr-body">{report.body.trim().slice(0, 2200)}{report.body.length > 2200 ? "\n…" : ""}</pre>
         </details>
       ) : (
@@ -172,8 +172,8 @@ function KpiRow({ d }: { d: Dashboard }) {
         foot={s && s.closed ? `${s.wins} of ${s.closed} closed trades profitable` : "No closed trades yet"} />
       <Kpi label="Cash" value={pct(o?.cashPct, 1)} tone={cashLow ? "warn" : ""} meter={o?.cashPct ?? null} meterTone={cashLow ? "warn" : undefined}
         foot={p ? <span>Floor {p.minCashPct}% {cashLow ? <Pill tone="warn">below floor</Pill> : <Pill tone="pos">ok</Pill>}</span> : money(o?.cash)} />
-      <Kpi label="Open positions" value={<>{o?.openPositions ?? "—"}<span className="ov-of"> / {p?.maxOpenPositions ?? "—"}</span></>}
-        foot={s?.pending ? `${s.pending} order${s.pending === 1 ? "" : "s"} pending` : `Max ${p?.maxPositionPct ?? 10}% each`} />
+      <Kpi label="Held / Queued" value={<>{s?.open ?? 0}<span className="ov-of"> held · {s?.pending ?? 0} queued</span></>}
+        foot={`Max ${p?.maxOpenPositions ?? 30} open · ${p?.maxPositionPct ?? 10}% cap each`} />
     </Kpis>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, Empty } from "../../components/ui";
+import { q } from "../../lib/db";
 import { safe } from "../../lib/metrics";
 import { getCostsPage } from "../../lib/metrics-pages";
 import { moneyPrecise, integer, ymd } from "../../components/format";
@@ -20,7 +21,18 @@ const FREE = [
 ];
 
 export default async function CostsPage() {
-  const { data, error } = await safe(getCostsPage);
+  const [{ data, error }, funnelRes] = await Promise.all([
+    safe(getCostsPage),
+    safe(() => q<{ fetched: number; analyzed: number; passed: number; orders: number; filled: number }>(
+      `SELECT
+        (SELECT count(*)::int FROM news_items) AS fetched,
+        (SELECT count(*)::int FROM news_items WHERE analyzed = true) AS analyzed,
+        (SELECT count(DISTINCT (run_id, symbol))::int FROM decisions WHERE action = 'buy') AS passed,
+        (SELECT count(*)::int FROM trades WHERE status <> 'cancelled') AS orders,
+        (SELECT count(*)::int FROM trades WHERE status IN ('open','closed')) AS filled`,
+    )),
+  ]);
+  const funnel = funnelRes.data?.[0] ?? null;
   if (error || !data) {
     return (<><PageHeader title="Running costs" sub="What the pilot costs to operate." /><Empty error={error}>Cost data is not available right now.</Empty></>);
   }
@@ -46,6 +58,17 @@ export default async function CostsPage() {
         <Kpi label="Per completed trade" value={perTrade !== null ? moneyPrecise(perTrade) : "—"} foot={d.completedTrades ? `${d.completedTrades} completed` : "no completed trades yet"} />
         <Kpi label="Tokens used" value={tok(d.tokens)} foot={d.models.join(", ") || "—"} />
       </Kpis>
+
+      {funnel ? (
+        <Panel title="Work completed for that spend (pilot to date)" sub="News fetched → analyzed by AI → unique ideas approved → orders placed / filled">
+          <Kpis>
+            <Kpi label="News fetched" value={integer(funnel.fetched)} foot="Across all feeds" />
+            <Kpi label="Analyzed by AI" value={integer(funnel.analyzed)} foot={funnel.fetched ? `${Math.round((funnel.analyzed / funnel.fetched) * 100)}% of fetched` : "—"} />
+            <Kpi label="Ideas approved" value={integer(funnel.passed)} foot="Cleared score & risk checks" />
+            <Kpi label="Orders placed" value={integer(funnel.orders)} foot={`${integer(funnel.filled)} filled so far`} />
+          </Kpis>
+        </Panel>
+      ) : null}
 
       <div className="cols cols-21">
         <Panel title="AI cost per day" sub="New York calendar days">

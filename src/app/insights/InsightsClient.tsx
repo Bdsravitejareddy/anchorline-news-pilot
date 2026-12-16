@@ -59,9 +59,19 @@ export type InsightsPayload = {
   families: InsightsFamily[];
 };
 
-export default function InsightsClient({ data }: { data: InsightsPayload }) {
-  const [selectedFamilyId, setSelectedFamilyId] = useState<number | "all">("all");
+export default function InsightsClient({ data, initialFamilyId = "all" }: { data: InsightsPayload; initialFamilyId?: number | "all" }) {
+  const [selectedFamilyId, setSelectedFamilyId] = useState<number | "all">(initialFamilyId);
   const [familyQuery, setFamilyQuery] = useState("");
+
+  const selectFamily = (next: number | "all") => {
+    setSelectedFamilyId(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "all") url.searchParams.delete("family");
+      else url.searchParams.set("family", String(next));
+      window.history.replaceState({}, "", url.toString());
+    }
+  };
 
   const fam = useMemo(
     () => (selectedFamilyId === "all" ? null : data.families.find(f => f.id === selectedFamilyId) ?? null),
@@ -222,7 +232,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
               id="family-filter"
               className="ins-select"
               value={selectedFamilyId === "all" ? "all" : String(selectedFamilyId)}
-              onChange={e => setSelectedFamilyId(e.target.value === "all" ? "all" : Number(e.target.value))}
+              onChange={e => selectFamily(e.target.value === "all" ? "all" : Number(e.target.value))}
               aria-label="Filter by family"
             >
               <option value="all">Overall Portfolio (100% · $100,000)</option>
@@ -232,31 +242,14 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
                 </option>
               ))}
             </select>
+            {selectedFamilyId !== "all" ? (
+              <button type="button" className="btn sm" onClick={() => selectFamily("all")}>Show overall</button>
+            ) : null}
           </div>
         </div>
-
-        <div className="ins-pills" role="tablist" aria-label="Quick family filter">
-          <button
-            type="button"
-            className={`ins-pill${selectedFamilyId === "all" ? " on" : ""}`}
-            onClick={() => setSelectedFamilyId("all")}
-          >
-            Overall (100%)
-          </button>
-          {filteredFamilies.map(f => (
-            <button
-              key={f.id}
-              type="button"
-              className={`ins-pill${selectedFamilyId === f.id ? " on" : ""}`}
-              onClick={() => setSelectedFamilyId(f.id)}
-            >
-              {f.name.replace(" Family", "")} <span>{f.share_pct}%</span>
-            </button>
-          ))}
-          {familyQuery && !filteredFamilies.length ? (
-            <span className="muted small" style={{ alignSelf: "center", paddingLeft: 4 }}>No families match “{familyQuery}”.</span>
-          ) : null}
-        </div>
+        {familyQuery && !filteredFamilies.length ? (
+          <span className="muted small">No families match “{familyQuery}”.</span>
+        ) : null}
       </div>
 
       {/* Dynamic KPIs */}

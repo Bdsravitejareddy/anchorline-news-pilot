@@ -139,8 +139,8 @@ export async function sendDailyReport(run: Run): Promise<void> {
   const s0 = num(d.firstSpy?.spy_price), s1 = num(d.latestSpy?.spy_price), e0 = num(d.firstSpy?.equity), e1 = num(d.latestSpy?.equity);
   if (s0 && s1 && e0 && e1 && d.firstSpy && d.latestSpy && toDate(d.firstSpy.taken_at)?.getTime() !== toDate(d.latestSpy.taken_at)?.getTime()) {
     const spyRet = (s1 / s0 - 1) * 100, ourRet = (e1 / e0 - 1) * 100;
-    spyText = `Portfolio ${pct(ourRet)} vs SPY ${pct(spyRet)} since ${ymd(d.firstSpy.taken_at)} (alpha ${pct(ourRet - spyRet)})`;
-    spyLine = `Portfolio ${colored(ourRet, pct(ourRet))} vs SPY ${colored(spyRet, pct(spyRet))} since ${esc(ymd(d.firstSpy.taken_at))} → alpha <b>${colored(ourRet - spyRet, pct(ourRet - spyRet))}</b>`;
+    spyText = `Cash & portfolio ${pct(ourRet)} vs S&P 500 (SPY) ${pct(spyRet)} since pilot start ${ymd(d.firstSpy.taken_at)} (diff ${pct(ourRet - spyRet)}; strategy benchmark starts after first filled trade)`;
+    spyLine = `Cash &amp; portfolio ${colored(ourRet, pct(ourRet))} vs S&amp;P 500 (SPY) ${colored(spyRet, pct(spyRet))} since ${esc(ymd(d.firstSpy.taken_at))} → diff <b>${colored(ourRet - spyRet, pct(ourRet - spyRet))}</b> <span style="color:${C.muted};">(strategy benchmark starts after first fill)</span>`;
   }
 
   const buys = d.bought;

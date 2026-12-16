@@ -7,7 +7,10 @@ import InsightsClient, { type InsightsPayload } from "./InsightsClient";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function InsightsPage() {
+export default async function InsightsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await searchParams;
+  const rawFam = typeof sp.family === "string" ? Number(sp.family) : null;
+  const initialFamilyId = rawFam && Number.isInteger(rawFam) && rawFam >= 1 ? rawFam : "all";
   const [dashRes, famRes, sourcesRes, newsStatsRes, probRes, emailRes, trustRes] = await Promise.all([
     safe(() => getDashboard()),
     safe(() => getFamilies()),
@@ -118,7 +121,7 @@ export default async function InsightsPage() {
         title="Insights"
         sub={`${statusSentence(d)} Filter performance by overall portfolio or any of the 14 client families.`}
       />
-      <InsightsClient data={payload} />
+      <InsightsClient data={payload} initialFamilyId={initialFamilyId} />
     </>
   );
 }
