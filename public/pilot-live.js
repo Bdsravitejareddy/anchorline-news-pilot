@@ -63,7 +63,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const data = await res.json();
         next = (data.holdings || []).map(h => ({
           ticker: h.ticker,
-          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'Recommended today, not yet bought' }[h.status] || h.status,
+          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'About to be invested' }[h.status] || h.status,
           sector: h.status,
           // Not invested yet: stays on the waterline at 0% (no drift, no market moves).
           uninvested: h.status === 'RECOMMENDED' || h.status === 'BUY PENDING',
