@@ -151,7 +151,14 @@ export function explainSkipReason(rawInput: string | null | undefined): PlainSki
     };
   }
 
-  // Max positions / max trades per run
+  // Daily buy cap / max positions / max trades per run
+  if (s.includes("daily buy cap")) {
+    return {
+      title: "Reached today's maximum of 20 buys",
+      explanation: "The system is capped at a maximum of 20 new buys per trading day to keep activity disciplined. Today's limit has already been reached, so this idea was skipped.",
+      raw,
+    };
+  }
   if (s.includes("maxopenpositions") || s.includes("maxnewtradesperrun")) {
     return {
       title: "Already at our limit for open stocks",

@@ -80,9 +80,17 @@ function isLightMode(){return document.documentElement.classList.contains("light
         return; // keep the last good list
       }
       holdingsLoaded = true;
-      // Only rebuild the animation when the set of stocks changes, so it does not jump every refresh.
+      // Update real prices/pcts in place when the same symbols refresh; rebuild only when the symbol list changes.
       const key = next.map(e => e.ticker + ':' + e.sector + ':' + e.statusLabel).join(',');
       if (key === holdingsKey) {
+        next.forEach(n => {
+          const cur = equities.find(e => e.ticker === n.ticker);
+          if (cur) {
+            cur.basePrice = n.basePrice;
+            cur.pct = n.pct;
+            cur.price = Number((n.basePrice * (1 + n.pct / 100)).toFixed(2));
+          }
+        });
         updateEquityInspector();
         updateEquityScoreboard();
         return;
@@ -282,24 +290,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
       });
     }
 
-    // Live 600ms Equity Micro-Ticks
-    setInterval(() => {
-      if (eqPaused) return;
-      equities.forEach(eq => {
-        if (eq.uninvested) return;
-        const prev = eq.pct;
-        const drift = (Math.random() - 0.5) * 0.72;
-        eq.pct = Math.max(-7.8, Math.min(7.8, Number((eq.pct + drift).toFixed(2))));
-        eq.price = Number((eq.basePrice * (1 + eq.pct / 100)).toFixed(2));
-
-        // Trigger waterline splash when crossing 0.00%
-        if ((prev < 0 && eq.pct >= 0) || (prev >= 0 && eq.pct < 0)) {
-          eqSplashes.push({ xRatio: eq.xRatio, radius: 5, alpha: 0.9 });
-        }
-      });
-      updateEquityInspector();
-      updateEquityScoreboard();
-    }, 600);
+    // Refresh real Alpaca P&L % every 30s instead of adding random fake drift (so numbers match Alpaca & stop-losses).
+    // Motion comes from the smooth water waves, buoyancy bobbing, and bubbles.
 
     let eqCanvas = null;
     let eqCtx = null;
@@ -674,7 +666,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
     }
 
     loadHoldings();
-    setInterval(loadHoldings, 60000);
+    setInterval(loadHoldings, 30000);
 
     function showToast(msg) {
       const container = document.getElementById('toast-container');

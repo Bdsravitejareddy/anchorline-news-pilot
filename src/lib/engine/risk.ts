@@ -8,6 +8,8 @@ import type { Analysis, Candidate, NewsRow } from "./analyze";
 import { TRUST_START, blendedScore, effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
 
 const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
+/** Hard daily cap: at most this many buys may be opened in a single New York trading day. */
+export const MAX_BUYS_PER_DAY = 20;
 
 /** 20-day average traded value and 14-day average daily range (%), from daily bars. Null if unknown. */
 export async function marketQuality(symbol: string): Promise<{ advUsd: number | null; atrPct: number | null }> {
@@ -80,10 +82,16 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   const reject = (c: Candidate, why: string, score: number | null = null, sourceTrust: number | null = null, sourceKey: string | null = null) =>
     rejected.push({ symbol: c.symbol, why, candidate: c, score, sourceTrust, sourceKey });
 
-  const [account, positions, openOrders, ourOpen] = await Promise.all([
+  const [account, positions, openOrders, ourOpen, todayBuysRow] = await Promise.all([
     alpaca.account(), alpaca.positions(), alpaca.orders("open"),
     q<{ symbol: string }>("SELECT symbol FROM trades WHERE status IN ('pending','open')"),
+    one<{ n: number }>(
+      `SELECT count(*)::int AS n FROM trades
+        WHERE status <> 'cancelled' AND (created_at AT TIME ZONE 'America/New_York')::date = $1::date`,
+      [nyDate()],
+    ),
   ]);
+  const boughtToday = Number(todayBuysRow?.n ?? 0);
   const equity = Number(account.equity), cash = Number(account.cash);
 
   // Halt: no new positions after a bad day or a deep drawdown. Exits still run.
@@ -174,6 +182,7 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
   for (const s of scored) {
     const v = verdicts.get(s.c.symbol);
     if (v && !v.ok) { reject(s.c, `fails investment-head instructions: ${v.why}`, s.score, s.sourceTrust, s.sourceKey); continue; }
+    if (boughtToday + accepted.length >= MAX_BUYS_PER_DAY) { reject(s.c, `daily buy cap (${MAX_BUYS_PER_DAY} buys per day) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (accepted.length >= p.maxNewTradesPerRun) { reject(s.c, `maxNewTradesPerRun (${p.maxNewTradesPerRun}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     if (openCount + accepted.length >= p.maxOpenPositions) { reject(s.c, `maxOpenPositions (${p.maxOpenPositions}) reached`, s.score, s.sourceTrust, s.sourceKey); continue; }
     const size = sizePosition({ equity, cash, pendingBuyValue, committedThisRun: committed, price: s.price, score: s.score, params: p });
