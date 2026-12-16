@@ -211,3 +211,14 @@ CREATE TABLE IF NOT EXISTS source_trials (
   PRIMARY KEY (news_id, symbol)
 );
 CREATE INDEX IF NOT EXISTS source_trials_source ON source_trials(source_key, resolved_at);
+-- Rule changes that were not clear enough to apply: kept until he confirms them (or corrects / cancels), 48 hours at most.
+CREATE TABLE IF NOT EXISTS pending_rule_changes (
+  id SERIAL PRIMARY KEY,
+  email_id INT,
+  from_addr TEXT NOT NULL,
+  cls JSONB NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | asked | confirmed | cancelled | superseded
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at TIMESTAMPTZ
+);

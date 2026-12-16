@@ -77,8 +77,8 @@ async function main() {
 
   // Fresh database state, mirroring production: buy bar 0.55 on conviction x min(trust, 1), $100 stake at trust 1.0, every source at trust 1.
   await q("SELECT 1");
-  await q("TRUNCATE trades, decisions, news_items, emails, runs, incidents, ai_usage, equity_snapshots, interventions, rule_changes, trust_history RESTART IDENTITY CASCADE");
-  await q(`UPDATE rules SET params = params || '{"minScore":0.55,"baseStakeUsd":100,"stakeTenfoldPerTrust":0.5}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
+  await q("TRUNCATE trades, decisions, news_items, emails, runs, incidents, ai_usage, equity_snapshots, interventions, rule_changes, pending_rule_changes, source_trials, trust_history RESTART IDENTITY CASCADE");
+  await q(`UPDATE rules SET params = params || '{"minScore":0.55,"baseStakeUsd":100,"stakeTenfoldPerTrust":0.5,"maxPositionPct":10}'::jsonb, extra_instructions = '{}' WHERE id = 1`);
   await q("UPDATE sources SET trust = 1, trades = 0, wins = 0, cum_alpha = 0, manual_weight = 1");
 
   const cron = async (kind: "morning" | "midday" | "afternoon" | "exit" | "inbox", day: string, hhmm: string) => {
@@ -143,7 +143,7 @@ async function main() {
 
   /* ---------------- Day 2 (Tue): emails, key fallback, broker 500 ---------------- */
   advanceTo(atNY(D2, "07:30"));
-  world.ai.emails.set("New cap: 5% per stock", { classification: "rule_change", param_changes: { maxPositionPct: 5, targetPositionPct: 5 }, summary: "Cap each stock at 5% of the portfolio." });
+  world.ai.emails.set("New cap: 5% per stock", { classification: "rule_change", confidence: 0.95, ambiguous: false, param_changes: { maxPositionPct: 5, targetPositionPct: 5 }, summary: "Cap each stock at 5% of the portfolio." });
   world.ai.emails.set("Anchorline: be a bit more careful", { classification: "unclear", question: "Do you want smaller positions, fewer trades, or tighter stop-losses?", summary: "" });
   world.ai.emails.set("How are we doing?", { classification: "question", summary: "Asks about performance." });
   const e1 = await email("authorised rule change", raw({ from: "Karthik <squad_1@pg27.mesaschool.co>", subject: "New cap: 5% per stock", body: "From today, no stock above 5% please.", auth: AUTH_OK }));
@@ -158,6 +158,16 @@ async function main() {
   check("Vague instruction gets a clarifying question, no rule change", !e4.out.ruleChange && /smaller|fewer|tighter|clarif/i.test(e4.reply?.body ?? ""), e4.reply?.subject ?? "no reply");
   const e5 = await email("question", raw({ from: "Karthik <squad_1@pg27.mesaschool.co>", subject: "How are we doing?", body: "How many trades so far?", auth: AUTH_OK }));
   check("Question gets an answer", !!e5.reply && /answer|trades|dashboard/i.test(e5.reply.body), e5.reply?.subject ?? "no reply");
+  // Uncertain change: stored, nothing applied, he is asked to confirm. Then a confirm reply applies exactly that.
+  world.ai.emails.set("Tighten up the book", { classification: "rule_change", confidence: 0.6, ambiguous: true, param_changes: { maxPositionPct: 4 }, interpretation: ["Set the maximum position size to 4% of equity."], summary: "Cap positions at 4%." });
+  const e6 = await email("uncertain change", raw({ from: "Karthik <squad_1@pg27.mesaschool.co>", subject: "Tighten up the book", body: "Make the book tighter, maybe around 4% a stock.", auth: AUTH_OK }));
+  const p6 = (await one<{ params: { maxPositionPct: number } }>("SELECT params FROM rules WHERE id=1"))!.params;
+  const pend6 = await one<{ status: string }>("SELECT status FROM pending_rule_changes ORDER BY id DESC LIMIT 1");
+  check("Unsure change is not applied; he is asked to confirm the proposed value", p6.maxPositionPct === 5 && !e6.out.ruleChange && pend6?.status === "pending" && /4%/.test(e6.reply?.body ?? "") && /not certain|nothing has been changed/i.test(e6.reply?.body ?? ""), `maxPositionPct=${p6.maxPositionPct}; pending=${pend6?.status}; reply: ${e6.reply?.subject ?? "none"}`);
+  const e7 = await email("confirm reply", raw({ from: "Karthik <squad_1@pg27.mesaschool.co>", subject: "Re: Tighten up the book", body: "Yes, go ahead.", auth: AUTH_OK }));
+  const p7 = (await one<{ params: { maxPositionPct: number } }>("SELECT params FROM rules WHERE id=1"))!.params;
+  const pend7 = await one<{ status: string }>("SELECT status FROM pending_rule_changes ORDER BY id DESC LIMIT 1");
+  check("A confirm reply applies exactly the proposed change", p7.maxPositionPct === 4 && pend7?.status === "confirmed" && !!e7.out.ruleChange, `maxPositionPct=${p7.maxPositionPct}; pending=${pend7?.status}`);
   await email("personal newsletter", raw({ from: "Shop <deals@shop.example>", subject: "50% off winter jackets", body: "Sale ends Sunday", extra: ["List-Id: <deals.shop.example>", "List-Unsubscribe: <mailto:u@shop.example>"] }));
   const leak = await q("SELECT id FROM emails WHERE subject ILIKE '%winter jackets%' OR from_addr ILIKE '%shop.example%' OR body ILIKE '%Sale ends%'");
   const skipped = await one<{ classification: string }>("SELECT classification FROM emails WHERE direction='in' ORDER BY id DESC LIMIT 1");

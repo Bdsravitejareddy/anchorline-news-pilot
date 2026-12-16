@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**40 of 40 checks passed.**
+**42 of 42 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -20,18 +20,20 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Unknown sender cannot change rules | {"classification":"unauthorized","action_taken":"unauthorized: sender someone@example.org is not on the authorized list; no rule change; polite reply sent"} |
 | ✅ | Vague instruction gets a clarifying question, no rule change | Re: Anchorline: be a bit more careful |
 | ✅ | Question gets an answer | Re: How are we doing? |
+| ✅ | Unsure change is not applied; he is asked to confirm the proposed value | maxPositionPct=5; pending=pending; reply: Re: Tighten up the book |
+| ✅ | A confirm reply applies exactly the proposed change | maxPositionPct=4; pending=confirmed |
 | ✅ | Personal newsletter: sender, subject and body are not stored or shown | stored rows with its content: 0; logged as 'ignored' |
-| ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k2:200 |
+| ✅ | Gemini key 1 out of quota → work lands on key 2 | calls: k1:429, k2:200 |
 | ✅ | WAVE bought within the new 5% cap | 1 sh ≈ $61 |
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
-| ✅ | All Gemini keys exhausted → run still completes other steps | {"run":19,"dryRun":false,"inbox":{"processed":0,"ruleChanges":[]},"trade":{"error":"{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, plea |
+| ✅ | All Gemini keys exhausted → run still completes other steps | {"run":21,"dryRun":false,"inbox":{"processed":0,"ruleChanges":[]},"trade":{"error":"{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, plea |
 | ✅ | AI quota failure explained in plain language (what / why / steps) | Gemini refused requests on every configured key, so news was not analysed and emails may not be understood. / The free-tier daily or per-minute quota is used up |
 | ✅ | Malformed AI output is logged as an incident | ai_bad_output |
 | ✅ | HLTH sold by its 3-trading-day deadline | {"status":"closed","exit_reason":"deadline","entry_at":"2027-01-11T14:30:00.000Z","exit_at":"2027-01-13T19:30:00.000Z"} |
 | ✅ | A run the host stopped is marked 'timeout' with a plain-language alert | timeout; A run was cut off before it finished |
-| ✅ | The 10-minute scheduler starts a due slot on time (afternoon at 12:10) | run #30: afternoon |
+| ✅ | The 10-minute scheduler starts a due slot on time (afternoon at 12:10) | run #32: afternoon |
 | ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
@@ -115,9 +117,9 @@ Total realised P&L: $8.58; final simulated cash $100008.58.
 <sub>Technical detail: Expected double-quoted property name in JSON at position 35 (line 1 column 36)</sub>
 
 ### 🔴 A run was cut off before it finished (×1, alert emailed)
-*Where:* afternoon run #29
+*Where:* afternoon run #31
 
-**What happened:** afternoon run #29 was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.
+**What happened:** afternoon run #31 was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.
 
 **Why (root cause):** One step ran too long, most often a slow AI response, so the run hit the host's time limit.
 

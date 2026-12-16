@@ -14,6 +14,11 @@ import {
 } from "./util";
 
 const MAX_PER_RUN = 25;
+// A rule change is applied at once only when the classifier is this sure of it. Otherwise he is asked to confirm first.
+const CONFIRM_MIN_CONFIDENCE = 0.85;
+const PENDING_TTL_HOURS = 48;
+const CONFIRM_RE = /^\s*(yes|yep|yeah|confirm|confirmed|approve|approved|correct|go ahead|apply( it| them| these)?)\b/i;
+const CANCEL_RE = /^\s*(cancel|discard|ignore that)\b/i;
 const MAX_INSTRUCTIONS = 25;
 const MAX_INSTRUCTION_LEN = 600;
 
@@ -26,6 +31,12 @@ type ClassifyResult = {
   close_symbols?: string[];
   summary?: string;
   question?: string;
+  /** 0-1: how sure the model is that the patch matches what he meant. */
+  confidence?: number;
+  /** True when any part needed a judgement call (a conditional read two ways, a derived value, a guess). */
+  ambiguous?: boolean;
+  /** One plain sentence per change, exactly as understood, so he can check it. */
+  interpretation?: string[];
 };
 
 type Inbound = {
@@ -232,6 +243,25 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
     run.note(`inbox: email from investment head ${m.from}`, { subject: m.subject });
     const rules = await getRules();
     const held = await heldSymbols();
+    const sender = normAddr(m.from);
+    const pending = await one<{ id: number; cls: ClassifyResult; summary: string }>(
+      `SELECT id, cls, summary FROM pending_rule_changes
+        WHERE status = 'pending' AND from_addr = $1 AND created_at > now() - make_interval(hours => $2)
+        ORDER BY id DESC LIMIT 1`, [sender, PENDING_TTL_HOURS]);
+    const firstLine = stripQuoted(m.body).trim().split("\n")[0] || "";
+    if (pending && CONFIRM_RE.test(firstLine)) {
+      // He confirmed the change we asked about: apply exactly what we proposed, re-checked against the current rules.
+      await q("UPDATE pending_rule_changes SET status = 'confirmed', resolved_at = now() WHERE id = $1", [pending.id]);
+      const res = await applyRuleChange(run, m, emailId, rules, held, pending.cls);
+      await finish("rule_change", `confirmed pending change #${pending.id} (${pending.summary}): ${res.action}`);
+      return { handled: true, markSeen: true, ruleChange: res.summary ?? undefined };
+    }
+    if (pending && CANCEL_RE.test(firstLine)) {
+      await q("UPDATE pending_rule_changes SET status = 'cancelled', resolved_at = now() WHERE id = $1", [pending.id]);
+      await reply(m, null, ["Cancelled. The proposed change was not applied and no rules were changed."]);
+      await finish("other", `cancelled pending change #${pending.id}; no rule change`);
+      return { handled: true, markSeen: true };
+    }
     let cls: ClassifyResult;
     try {
       cls = await classify(run, m, rules, held);
@@ -245,6 +275,21 @@ async function handleMessage(run: Run, m: Inbound): Promise<Outcome> {
       return { handled: true, markSeen: true };
     }
 
+    if (cls.classification === "rule_change" && ((cls.confidence ?? 0) < CONFIRM_MIN_CONFIDENCE || cls.ambiguous)) {
+      // Not sure enough to change the pilot: store the proposal and ask him to confirm it (or correct it).
+      await q("UPDATE pending_rule_changes SET status = 'superseded', resolved_at = now() WHERE from_addr = $1 AND status = 'pending'", [sender]);
+      const pid = await one<{ id: number }>(
+        "INSERT INTO pending_rule_changes (email_id, from_addr, cls, summary) VALUES ($1, $2, $3, $4) RETURNING id",
+        [emailId, sender, JSON.stringify(cls), (cls.summary || "").slice(0, 500)]);
+      const items = (cls.interpretation?.length ? cls.interpretation : [cls.summary || "(no summary)"]).map(x => String(x).slice(0, 300));
+      await reply(m, null, [
+        "I understood your email as a change to the pilot, but I am not certain I have read it exactly as you meant it, so nothing has been changed yet.",
+        "This is what I would apply:",
+      ], [{ title: "Proposed change", items }, { title: "Limits", items: [`Values are checked against the allowed ranges when applied; out-of-range values are clamped and I will tell you.`] }],
+        `pending change #${pid?.id}: asked to confirm; no rule change`);
+      await finish("pending", `asked to confirm change #${pid?.id} (confidence ${cls.confidence ?? "n/a"}${cls.ambiguous ? ", ambiguous" : ""}); no rule change yet`);
+      return { handled: true, markSeen: true };
+    }
     if (cls.classification === "rule_change") {
       const res = await applyRuleChange(run, m, emailId, rules, held, cls);
       await finish("rule_change", res.action);
@@ -305,6 +350,17 @@ Classifications:
   part in "summary".
 - "other": anything else (thanks, acknowledgements, test messages, chit-chat).
 
+Complex emails: one email may hold several changes, conditions, exceptions or relative values. Split it into separate changes,
+each handled on its own. Resolve relative values against the current parameters (e.g. "half the current cap" = maxPositionPct / 2,
+and state the number you derived). "Do not buy X" or "stay out of X" means blockedSymbols. "Except for X" means the change applies
+to everything else. Anything conditional ("if the market falls 3%, pause") that no parameter can express goes in add_instructions.
+
+Confidence: set "confidence" (0-1) to how sure you are that the patch matches what he meant. Set "ambiguous": true if any part
+needed a judgement call: a condition that could be read two ways, a value you derived, a word like "a bit" or "a few", or
+instructions that conflict. Use a confidence below 0.85 or ambiguous: true whenever you are not certain. The system then asks
+him to confirm before anything changes, so when in doubt, say so rather than guess.
+Interpretation: one plain sentence per change, exactly as you understood it, including any derived number. He will read these.
+
 Configurable parameters (current values given below) and allowed ranges:
 ${Object.entries(PARAM_LABELS).map(([k, l]) => `- ${k}: ${l}${RULE_BOUNDS[k] ? ` [${RULE_BOUNDS[k][0]}–${RULE_BOUNDS[k][1]}]` : ""}`).join("\n")}
 Percentages are plain numbers (10 means 10%). minScore is 0–1.
@@ -317,7 +373,7 @@ Rules for building the patch:
 - remove_instructions: exact text of existing extra instructions he cancels or replaces.
 - summary: one sentence describing the change in plain English.
 - question: for "question", restate his question in one line; for "unclear", the clarifying question to send him.
-Return ONLY JSON: {"classification": "...", "param_changes": {}, "add_instructions": [], "remove_instructions": [], "close_symbols": [], "summary": "", "question": ""}`;
+Return ONLY JSON: {"classification": "...", "param_changes": {}, "add_instructions": [], "remove_instructions": [], "close_symbols": [], "summary": "", "question": "", "confidence": 0.0, "ambiguous": false, "interpretation": []}`;
 
   const prompt = `Today (New York): ${nyDate()}
 Current parameters: ${JSON.stringify(rules.params)}
