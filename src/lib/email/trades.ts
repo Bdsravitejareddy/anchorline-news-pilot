@@ -44,13 +44,13 @@ export type TradeEvent = {
 
 const SOURCE_NAMES: Record<string, string> = {
   alpaca_news: "Benzinga (via Alpaca)", sec_8k: "an SEC 8-K filing", businesswire: "Business Wire", prnewswire: "PR Newswire",
-  globenewswire: "GlobeNewswire", fed: "the Federal Reserve", google_alerts: "a news alert",
+  globenewswire: "GlobeNewswire", fed: "the Federal Reserve", google_alerts: "a news alert", google_news: "Google News",
 };
-const sourceName = (k: string | null | undefined) => (k ? SOURCE_NAMES[k] ?? k : "a news source");
+export const sourceName = (k: string | null | undefined) => (k ? SOURCE_NAMES[k] ?? k : "a news source");
 
-const money = (n: number | null | undefined) => (n == null || !Number.isFinite(Number(n)) ? "an unknown price" : `$${Number(n).toFixed(2)}`);
+export const money = (n: number | null | undefined) => (n == null || !Number.isFinite(Number(n)) ? "an unknown price" : `$${Number(n).toFixed(2)}`);
 const pct = (n: number) => `${Math.abs(n).toFixed(1)}%`;
-const plainDate = (d: string | null | undefined) =>
+export const plainDate = (d: string | null | undefined) =>
   d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "the deadline";
 /** Trading days held (weekdays after the entry day up to the exit day; market holidays are not excluded). */
 const dayCount = (a: string | null | undefined, b: string | null | undefined) => {
@@ -214,6 +214,8 @@ export function tradeEmail(ev: TradeEvent, policy: RuleParams | null = null): { 
 
 /** Email a trade event to the report recipients. Failures are recorded on the run, never thrown. */
 export async function notifyTrade(run: Run | null, ev: TradeEvent): Promise<void> {
+  // Trades are summarised in the midday and end-of-day emails (digest.ts); one email per trade only if TRADE_EMAILS=each.
+  if (!ev.sample && process.env.TRADE_EMAILS !== "each") return;
   try {
     const m = tradeEmail(ev, await livePolicy());
     await sendMail({ to: env.reportTo(), subject: m.subject, html: m.html, text: m.text,

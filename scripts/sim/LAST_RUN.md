@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**35 of 35 checks passed.**
+**40 of 40 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -10,6 +10,11 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | AI prompt carries market reaction context | {mkt: price reaction so far} |
 | ✅ | Day 1 buys exactly the three good candidates | NOVA,HLTH,ORBT |
 | ✅ | Pre-open buys get a stop-loss from the real fill price within 10 min of the open | NOVA fill $51 stop $48.96; HLTH fill $73 stop $70.08; ORBT fill $41 stop $39.36 |
+| ✅ | No separate email per trade (trades go in the midday and end-of-day emails) | 0 per-trade emails |
+| ✅ | Scheduler at 13:40 NY runs midday_report | ran midday_report |
+| ✅ | Scheduler at 16:10 NY runs eod_report | ran eod_report |
+| ✅ | Scheduler at 16:20 NY runs inbox | ran inbox |
+| ✅ | Midday update and end-of-day report each sent once, listing the day's buys with their news | Anchorline midday update, Mon, Jan 11: 3 bought, 0 sold, equity $100,002.00 (+0.00% today) / Anchorline end-of-day report, Mon, Jan 11: 3 bought, 0 sold, equity |
 | ✅ | Authenticated rule-change email is applied (cap → 5%) | maxPositionPct=5; reply: Re: New cap: 5% per stock |
 | ✅ | Spoofed email (fails DKIM/SPF/DMARC) changes nothing | {"handled":true,"markSeen":true} |
 | ✅ | Unknown sender cannot change rules | {"classification":"unauthorized","action_taken":"unauthorized: sender someone@example.org is not on the authorized list; no rule change; polite reply sent"} |
@@ -21,19 +26,19 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Broker 500 on FAIL order is logged as a plain-language incident | alpaca_outage: Alpaca was unavailable |
 | ✅ | NOVA closed by take-profit | {"status":"closed","exit_reason":"take_profit"} |
 | ✅ | ORBT closed by stop-loss | {"status":"closed","exit_reason":"stop_loss"} |
-| ✅ | All Gemini keys exhausted → run still completes other steps | {"run":16,"dryRun":false,"inbox":{"processed":0,"ruleChanges":[]},"trade":{"error":"{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, plea |
+| ✅ | All Gemini keys exhausted → run still completes other steps | {"run":19,"dryRun":false,"inbox":{"processed":0,"ruleChanges":[]},"trade":{"error":"{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, plea |
 | ✅ | AI quota failure explained in plain language (what / why / steps) | Gemini refused requests on every configured key, so news was not analysed and emails may not be understood. / The free-tier daily or per-minute quota is used up |
 | ✅ | Malformed AI output is logged as an incident | ai_bad_output |
 | ✅ | HLTH sold by its 3-trading-day deadline | {"status":"closed","exit_reason":"deadline","entry_at":"2027-01-11T14:30:00.000Z","exit_at":"2027-01-13T19:30:00.000Z"} |
 | ✅ | A run the host stopped is marked 'timeout' with a plain-language alert | timeout; A run was cut off before it finished |
-| ✅ | The 10-minute scheduler starts a due slot on time (afternoon at 12:10) | run #27: afternoon |
+| ✅ | The 10-minute scheduler starts a due slot on time (afternoon at 12:10) | run #30: afternoon |
 | ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
 | ✅ | No position above 10% of the $100k book | largest ≈ 0.54% |
 | ✅ | Cash never went negative | final cash $100008.58 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
-| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached / [Anchorline alert] A run was cut off before it finished |
+| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
 | ✅ | Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5 | 10 / 100 / 1000 / 10000 |
@@ -110,9 +115,9 @@ Total realised P&L: $8.58; final simulated cash $100008.58.
 <sub>Technical detail: Expected double-quoted property name in JSON at position 35 (line 1 column 36)</sub>
 
 ### 🔴 A run was cut off before it finished (×1, alert emailed)
-*Where:* afternoon run #26
+*Where:* afternoon run #29
 
-**What happened:** afternoon run #26 was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.
+**What happened:** afternoon run #29 was stopped by Vercel at the 5-minute limit. Whatever it had not finished (reading news, checking risk, placing orders) did not happen.
 
 **Why (root cause):** One step ran too long, most often a slow AI response, so the run hit the host's time limit.
 

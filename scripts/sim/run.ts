@@ -123,7 +123,23 @@ async function main() {
     prot.map(t => `${t.symbol} fill $${t.entry_price} stop $${t.stop_price}`).join("; "));
   await cron("midday", D1, "10:00");
   await cron("afternoon", D1, "12:00");
-  await cron("exit", D1, "14:30");
+  // Trade emails: no email per trade; a midday update and an end-of-day report, sent by the 10-minute scheduler.
+  const perTrade = await q("SELECT id FROM emails WHERE direction='out' AND classification='trade'");
+  check("No separate email per trade (trades go in the midday and end-of-day emails)", perTrade.length === 0, `${perTrade.length} per-trade emails`);
+  for (const [hm, kind] of [["13:40", "midday_report"], ["16:10", "eod_report"], ["16:20", "inbox"]] as const) {
+    if (hm === "16:10") await cron("exit", D1, "14:30");
+    advanceTo(atNY(D1, hm));
+    const r = await (await runScheduled(new Request("http://localhost/api/cron/inbox"))).json();
+    const k = await one<{ kind: string }>("SELECT kind FROM runs WHERE id = $1", [r.run]);
+    say(`\n[${D1} ${hm} NY] scheduler tick → ${k?.kind} ${JSON.stringify(r).slice(0, 300)}`);
+    check(`Scheduler at ${hm} NY runs ${kind}`, k?.kind === kind, `ran ${k?.kind}`);
+  }
+  const digests = await q<{ subject: string; body: string }>("SELECT subject, body FROM emails WHERE direction='out' AND classification='digest' ORDER BY id");
+  say(digests.map(d => `--- ${d.subject}\n${d.body}`).join("\n"));
+  check("Midday update and end-of-day report each sent once, listing the day's buys with their news",
+    digests.length === 2 && /midday update/.test(digests[0].subject) && /end-of-day report/.test(digests[1].subject) &&
+    digests.every(d => ["NOVA", "HLTH", "ORBT"].every(sym => d.body.includes(sym)) && /https?:\/\//.test(d.body)),
+    digests.map(d => d.subject).join(" | ") || "none");
 
   /* ---------------- Day 2 (Tue): emails, key fallback, broker 500 ---------------- */
   advanceTo(atNY(D2, "07:30"));

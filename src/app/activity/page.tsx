@@ -14,9 +14,10 @@ type Tab = (typeof TABS)[number]["key"];
 
 const KIND_LABEL: Record<string, string> = {
   morning: "Morning trading run", midday: "Midday trading run", afternoon: "Afternoon trading run", exit: "Exit check", inbox: "Inbox check", report: "Daily report",
+  midday_report: "Midday update email", eod_report: "End-of-day report email",
 };
 const CLASS_TONE: Record<string, "pos" | "neg" | "warn" | "info" | "accent" | "muted" | ""> = {
-  rule_change: "accent", question: "info", unauthorized: "neg", report: "pos", ack: "muted", other: "",
+  rule_change: "accent", question: "info", unauthorized: "neg", report: "pos", digest: "pos", ack: "muted", other: "",
 };
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

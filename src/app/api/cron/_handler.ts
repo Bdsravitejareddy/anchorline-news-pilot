@@ -3,8 +3,9 @@ import { Run, authorized } from "@/lib/runs";
 import { env, tradingLive, isLastPilotDay, nyDate } from "@/lib/config";
 import { tradingCycle, exitCycle, reconcile } from "@/lib/engine";
 import { processInbox, sendDailyReport } from "@/lib/email";
+import { sendDigest } from "@/lib/email/digest";
 
-type Step = "inbox" | "sync" | "trade" | "exit" | "report";
+type Step = "inbox" | "sync" | "trade" | "exit" | "report" | "digest";
 
 /**
  * The daily trading slots, in New York time. Each slot runs at most once per day, inside its window.
@@ -15,7 +16,9 @@ export const SLOTS: { kind: string; steps: Step[]; start: string; end: string }[
   { kind: "morning", steps: ["inbox", "trade", "report"], start: "08:00", end: "09:25" }, // before the open
   { kind: "midday", steps: ["inbox", "trade"], start: "10:00", end: "11:30" },
   { kind: "afternoon", steps: ["inbox", "trade"], start: "12:00", end: "13:30" },
+  { kind: "midday_report", steps: ["inbox", "sync", "digest"], start: "13:35", end: "14:25" }, // trades so far today
   { kind: "exit", steps: ["inbox", "exit"], start: "14:30", end: "15:45" },               // before the close
+  { kind: "eod_report", steps: ["inbox", "sync", "digest"], start: "16:05", end: "18:00" },  // after the close
 ];
 
 /** New York date, weekday (0 = Sunday) and HH:MM for a moment. */
@@ -77,6 +80,7 @@ export async function runCron(req: Request, kind: string, steps: Step[]) {
       if (step === "sync") out.sync = await reconcile(run);
       if (step === "trade") out.trade = await tradingCycle(run);
       if (step === "exit") out.exit = await exitCycle(run, isLastPilotDay());
+      if (step === "digest") { await run.flush(); out.digest = await sendDigest(run, kind === "eod_report" ? "end_of_day" : "midday"); }
       if (step === "report") { await run.flush(); await sendDailyReport(run); out.report = "sent"; }
       run.note(`step ${step} ok`, out[step]);
     } catch (e) {
