@@ -15,7 +15,7 @@ import {
 
 const MAX_PER_RUN = 25;
 // A rule change is applied at once only when the classifier is this sure of it. Otherwise he is asked to confirm first.
-const CONFIRM_MIN_CONFIDENCE = 0.85;
+const CONFIRM_MIN_CONFIDENCE = 0.65;
 const PENDING_TTL_HOURS = 48;
 const CONFIRM_RE = /^\s*(yes|yep|yeah|confirm|confirmed|approve|approved|correct|go ahead|apply( it| them| these)?)\b/i;
 const CANCEL_RE = /^\s*(cancel|discard|ignore that)\b/i;
@@ -356,8 +356,8 @@ and state the number you derived). "Do not buy X" or "stay out of X" means block
 to everything else. Anything conditional ("if the market falls 3%, pause") that no parameter can express goes in add_instructions.
 
 Confidence: set "confidence" (0-1) to how sure you are that the patch matches what he meant. Set "ambiguous": true if any part
-needed a judgement call: a condition that could be read two ways, a value you derived, a word like "a bit" or "a few", or
-instructions that conflict. Use a confidence below 0.85 or ambiguous: true whenever you are not certain. The system then asks
+needed a judgement call: a condition that could be read two ways, a word like "a bit" or "a few", or
+instructions that conflict. Use a confidence below 0.65 or ambiguous: true whenever you are not certain. The system then asks
 him to confirm before anything changes, so when in doubt, say so rather than guess.
 Interpretation: one plain sentence per change, exactly as you understood it, including any derived number. He will read these.
 

@@ -57,8 +57,8 @@ export default async function SourcesPage() {
                 <li>When the trade closes, its return is compared with SPY over the same days (<b>alpha</b>).</li>
                 <li>Trust nudges up after beating SPY and down after lagging it, then is blended toward the source&apos;s <b>win rate</b> — the more trades, the more the win rate counts.</li>
                 <li>Every source starts at <b>1.0</b> and trust stays between 0 and 2.</li>
-                <li><b>Whether to buy rests on the news:</b> AI conviction × effective trust (capped at 1) must clear the buy threshold, so a source that keeps leading us wrong needs stronger news.</li>
-                <li><b>How much to buy rests on trust:</b> $100 at trust 1.0, ×10 for every +0.5 (about $1,000 at 1.5, up to the 10% cap at 2.0), and less below 1.0.</li>
+                <li><b>Whether to buy uses a blended score:</b> 50% effective trust + 50% AI conviction must clear the buy threshold (0.75), so a source that keeps leading us wrong needs stronger news.</li>
+                <li><b>How much to buy follows score tranches:</b> 0.75–0.84 buys one share, 0.85–0.99 buys $500, 1.00–1.14 buys $1,000, and 1.15+ buys 10% of the portfolio (or 1 share if the share price exceeds the tranche, within the 10% cap).</li>
               </ol>
               <p className="muted small">Effective trust = learned trust × manual weight set by the investment head on <Link href="/strategy">Strategy</Link>.</p>
             </Panel>

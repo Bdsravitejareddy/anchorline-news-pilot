@@ -146,7 +146,8 @@ export function sizePosition(a: {
   }
   const qty = Math.floor(Math.min(wanted, limit) / padded);
   if (qty < 1) {
-    return { qty: 0, ...base, why: `the ${tr.label} tranche buys less than one share at $${a.price.toFixed(2)} (cap $${capValue.toFixed(0)}, free cash $${budget.toFixed(0)})` };
+    if (padded <= limit) return { qty: 1, ...base };
+    return { qty: 0, ...base, why: `one share ($${a.price.toFixed(2)}) would exceed the ${p.maxPositionPct}% cap or the free cash (cap $${capValue.toFixed(0)}, free cash $${budget.toFixed(0)})` };
   }
   return { qty, ...base };
 }

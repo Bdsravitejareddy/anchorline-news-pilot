@@ -114,13 +114,13 @@ async function IdeaView({ id }: { id: number }) {
   const { idea: d, evidence, run, minScore, levels } = data;
   const o = ideaOutcome(d);
   const catalyst = ideaCatalyst(d.reason) ?? evidence[0]?.headline ?? "Idea";
-  const sc = d.score ?? (d.conviction !== null && d.source_trust !== null ? d.conviction * d.source_trust : null);
+  const sc = d.score ?? (d.conviction !== null && d.source_trust !== null ? d.source_trust * 0.5 + d.conviction * 0.5 : null);
   const reason = (d.reason ?? "").replace(/^Bought /, d.action === "buy" ? "Bought " : "Would buy ");
   const ins: { tone: "pos" | "neg" | "warn" | "info" | ""; text: ReactNode }[] = [];
   if (d.skip_reason === "dry_run") ins.push({ tone: "info", text: <>This idea passed every check, but the system is in <b>dry-run</b> before the pilot starts, so <b>no order was placed</b>.</> });
   else if (d.action === "skip") ins.push({ tone: "", text: <>The system <b>passed</b> on this idea: {d.skip_reason?.replace(/_/g, " ") ?? "no reason recorded"}.</> });
   else ins.push({ tone: "pos", text: <>This idea was <b>bought</b> — see the trade log for its result.</> });
-  if (sc !== null && minScore !== null) ins.push({ tone: sc >= minScore ? "pos" : "warn", text: <>Score <b>{sc.toFixed(2)}</b> {sc >= minScore ? "cleared" : "fell short of"} the {minScore.toFixed(2)} threshold ({fmtScore(d.conviction)} conviction × {fmtScore(d.source_trust)} source trust).</> });
+  if (sc !== null && minScore !== null) ins.push({ tone: sc >= minScore ? "pos" : "warn", text: <>Score <b>{sc.toFixed(2)}</b> {sc >= minScore ? "cleared" : "fell short of"} the {minScore.toFixed(2)} threshold (50% source trust {fmtScore(d.source_trust)} + 50% conviction {fmtScore(d.conviction)}).</> });
   if (levels.deadline) ins.push({ tone: "", text: <>Plan: buy near {price(levels.entry)}, stop {price(levels.stop)}, target {price(levels.target)}, sell by <b>{ymd(levels.deadline)}</b>.</> });
 
   return (
@@ -195,11 +195,11 @@ function EvidencePanel({ evidence }: { evidence: Evidence[] }) {
 
 function ScorePanel({ conviction, trust, score, minScore, sourceName }: { conviction: number | null; trust: number | null; score: number | null; minScore: number | null; sourceName: string | null }) {
   return (
-    <Panel title="Score breakdown" sub="Conviction × source trust must clear the threshold">
+    <Panel title="Score breakdown" sub="Blended score (50% source trust + 50% AI conviction) must clear the threshold">
       <div className="pa-score">
-        <div><span className="pa-score-n">{fmtScore(conviction)}</span><span className="pa-score-l">AI conviction</span></div>
-        <span className="pa-op">×</span>
-        <div><span className="pa-score-n">{fmtScore(trust)}</span><span className="pa-score-l">source trust</span></div>
+        <div><span className="pa-score-n">{fmtScore(trust)}</span><span className="pa-score-l">50% source trust</span></div>
+        <span className="pa-op">+</span>
+        <div><span className="pa-score-n">{fmtScore(conviction)}</span><span className="pa-score-l">50% AI conviction</span></div>
         <span className="pa-op">=</span>
         <div><span className="pa-score-n">{fmtScore(score)}</span><span className="pa-score-l">score</span></div>
       </div>

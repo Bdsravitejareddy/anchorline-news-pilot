@@ -74,14 +74,14 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
         {d.run && !d.decisions.length && !d.run.noTradeReason ? <Empty>This run produced no candidates.</Empty> : null}
         {!d.run ? <Empty>Once the morning or midday run has analysed the news, its ideas appear here.</Empty> : null}
         {accepted.length ? <h3 className="sx-h3">Passed every check ({accepted.length})</h3> : null}
-        <div className="sx-cards">{accepted.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} srcName={srcName} />)}</div>
+        <div className="sx-cards">{accepted.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
         {rejected.length ? <h3 className="sx-h3">Considered and rejected ({rejected.length})</h3> : null}
-        <div className="sx-cards">{rejected.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} srcName={srcName} />)}</div>
+        <div className="sx-cards">{rejected.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
         {d.earlier ? (
           <>
             <h3 className="sx-h3">Most recent ideas — earlier run #{d.earlier.run.id} ({d.earlier.run.kind}{d.earlier.run.dry_run ? ", dry run" : ""}) · {timeBoth(d.earlier.run.started_at)}</h3>
             {d.earlier.run.macroNote ? <p className="sx-note"><b>Macro backdrop then:</b> {d.earlier.run.macroNote}</p> : null}
-            <div className="sx-cards">{d.earlier.decisions.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} srcName={srcName} />)}</div>
+            <div className="sx-cards">{d.earlier.decisions.map(x => <DecisionCard key={x.id} x={x} minScore={p.minScore} trustWeight={p.trustWeight} srcName={srcName} />)}</div>
           </>
         ) : null}
       </Panel>
@@ -252,9 +252,11 @@ function insights(d: StrategyData, live: boolean, srcName: (k: string | null) =>
   return out;
 }
 
-function DecisionCard({ x, minScore, srcName }: { x: DecisionView; minScore: number; srcName: (k: string | null) => string }) {
+function DecisionCard({ x, minScore, trustWeight, srcName }: { x: DecisionView; minScore: number; trustWeight: number; srcName: (k: string | null) => string }) {
   const v = VERDICT[x.verdict];
   const reason = x.reason ?? "";
+  const twPct = Math.round(trustWeight * 100);
+  const cwPct = Math.round((1 - trustWeight) * 100);
   return (
     <article className={`sx-card ${x.verdict}`}>
       <div className="sx-card-head">
@@ -266,9 +268,10 @@ function DecisionCard({ x, minScore, srcName }: { x: DecisionView; minScore: num
       </div>
       <div className="sx-break">
         {x.conviction !== null && x.source_trust !== null ? (
-          <>conviction {score(x.conviction)} × trust {score(x.source_trust)}
+          <>{twPct}% trust {score(x.source_trust)}
             {x.learned !== null && x.weight !== null ? <> (learned {score(x.learned)} × weight {x.weight.toFixed(1)})</> : null}
-            {" "}= <b>{score(x.score ?? x.source_trust * 0.6 + x.conviction * 0.4)}</b> vs threshold {minScore}
+            {" "}+ {cwPct}% conviction {score(x.conviction)}
+            {" "}= <b>{score(x.score ?? x.source_trust * trustWeight + x.conviction * (1 - trustWeight))}</b> vs threshold {minScore}
             {x.source_key ? <> · source: {srcName(x.source_key)}</> : null}</>
         ) : <>conviction {score(x.conviction)} · not scored (failed an earlier check)</>}
       </div>
