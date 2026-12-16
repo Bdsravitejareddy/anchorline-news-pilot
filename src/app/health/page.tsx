@@ -1,5 +1,6 @@
 import { q } from "../../lib/db";
 import { safe } from "../../lib/metrics";
+import { runWarningNote } from "../../lib/metrics-pages";
 import { explainError, recentIncidents, type IncidentRow } from "../../lib/incidents";
 import { Empty, PageHeader, Panel, Pill } from "../../components/ui";
 import { timeBoth } from "../../components/format";
@@ -17,7 +18,7 @@ const CHECKS: { label: string; ok: () => boolean; fix: string }[] = [
   { label: "Scheduler secret (CRON_SECRET)", ok: () => !!process.env.CRON_SECRET, fix: "Set CRON_SECRET in Vercel so only the scheduler can start runs." },
 ];
 
-type LastRun = { kind: string; status: string; started_at: string; error: string | null };
+type LastRun = { id: number; kind: string; status: string; started_at: string; error: string | null; log: unknown };
 
 function Incident({ i }: { i: IncidentRow }) {
   return (
@@ -39,7 +40,7 @@ function Incident({ i }: { i: IncidentRow }) {
 export default async function HealthPage() {
   const [inc, runs, backlog] = await Promise.all([
     safe(() => recentIncidents(72, 50)),
-    safe(() => q<LastRun>(`SELECT DISTINCT ON (kind) kind, status, started_at, error FROM runs ORDER BY kind, started_at DESC`)),
+    safe(() => q<LastRun>(`SELECT DISTINCT ON (kind) id, kind, status, started_at, error, log FROM runs ORDER BY kind, started_at DESC`)),
     safe(() => q<{ unread: number; total24h: number }>(
       `SELECT count(*) FILTER (WHERE NOT analyzed)::int AS unread, count(*)::int AS total24h
          FROM news_items WHERE fetched_at > now() - interval '24 hours'`,
@@ -77,7 +78,20 @@ export default async function HealthPage() {
           <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
             {runs.data.map(r => {
               const e = r.error ? explainError(r.error, `${r.kind} run`) : null;
-              return <li key={r.kind}><b>{r.kind}</b>: {r.status === "error" || r.status === "timeout" ? <Pill tone="neg">{r.status}</Pill> : <Pill tone="pos">{r.status}</Pill>} {timeBoth(r.started_at)}{e ? <> — {e.title}. {e.rootCause}</> : null}</li>;
+              const warn = r.status === "ok" ? runWarningNote(r.log) : null;
+              return (
+                <li key={r.kind}>
+                  <b>{r.kind}</b> (run #{r.id}):{" "}
+                  {r.status === "error" || r.status === "timeout"
+                    ? <Pill tone="neg">{r.status}</Pill>
+                    : warn
+                      ? <Pill tone="warn">Completed with warnings</Pill>
+                      : <Pill tone="pos">{r.status}</Pill>}{" "}
+                  {timeBoth(r.started_at)}
+                  {warn ? <> — <b>{warn}</b>.</> : null}
+                  {e ? <> — {e.title}. {e.rootCause}</> : null}
+                </li>
+              );
             })}
           </ul>
         )}

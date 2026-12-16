@@ -12,9 +12,13 @@ function isLightMode(){return document.documentElement.classList.contains("light
     function initHoldingsMarquee() {
       const track = document.getElementById('macro-marquee-track');
       if (!track) return;
+      if (!holdingsLoaded) {
+        track.innerHTML = '<span class="inline-flex items-center gap-2 px-6 text-mut">Loading stocks…</span>';
+        return;
+      }
       if (!equities.length) {
         // Nothing recommended yet today: say so, instead of an empty bar.
-        track.innerHTML = '<span class="inline-flex items-center gap-2 px-6 text-mut">No stocks recommended yet today · recommendations appear after each trading run (the first run starts at 08:00 New York time)</span>';
+        track.innerHTML = '<span class="inline-flex items-center gap-2 px-6 text-mut">No stocks held or queued yet today · recommendations appear after each trading run</span>';
         return;
       }
       const segment = equities.map((eq, index) => `
@@ -53,6 +57,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
     // Floating stocks = the stocks the pilot recommended today (held, pending or sold today), from /api/pilot/holdings, shown in grey.
     let initialEquities = [];
+    let holdingsLoaded = false;
 
     let holdingsKey = null;
     async function loadHoldings() {
@@ -63,7 +68,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const data = await res.json();
         next = (data.holdings || []).map(h => ({
           ticker: h.ticker,
-          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'About to be invested' }[h.status] || h.status,
+          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Queued for open', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'About to be invested' }[h.status] || h.status,
           sector: h.sector || 'TECH',
           statusLabel: h.status,
           // Not invested yet: stays on the waterline at 0% (no drift, no market moves).
@@ -74,9 +79,14 @@ function isLightMode(){return document.documentElement.classList.contains("light
       } catch (err) {
         return; // keep the last good list
       }
+      holdingsLoaded = true;
       // Only rebuild the animation when the set of stocks changes, so it does not jump every refresh.
       const key = next.map(e => e.ticker + ':' + e.sector + ':' + e.statusLabel).join(',');
-      if (key === holdingsKey) return;
+      if (key === holdingsKey) {
+        updateEquityInspector();
+        updateEquityScoreboard();
+        return;
+      }
       holdingsKey = key;
       initialEquities = next;
       updateSectorCounts();
@@ -154,17 +164,35 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
     function updateEquityInspector() {
       if (!document.getElementById('eq-insp-ticker')) return;
+      if (!holdingsLoaded) {
+        document.getElementById('eq-count-up').textContent = '…';
+        document.getElementById('eq-count-down').textContent = '…';
+        document.getElementById('eq-top-flyer').textContent = 'Loading…';
+        document.getElementById('eq-deep-diver').textContent = 'Loading…';
+        return;
+      }
       const visible = eqActiveSector === 'ALL' ? equities : equities.filter(e => e.sector === eqActiveSector);
       const eq = visible.find(e => e.ticker === eqSelectedTicker) || visible[0];
       if (!eq) {
+        if (!holdingsLoaded) {
+          document.getElementById('eq-insp-ticker').textContent = '…';
+          document.getElementById('eq-insp-name').textContent = 'Loading stocks…';
+          document.getElementById('eq-insp-sector').textContent = '';
+          document.getElementById('eq-insp-price').textContent = '—';
+          document.getElementById('eq-insp-pct').textContent = '—';
+          document.getElementById('eq-insp-pct').style.color = '';
+          document.getElementById('eq-insp-status').textContent = 'LOADING';
+          document.getElementById('eq-insp-action').textContent = 'Fetching live holdings and queued orders';
+          return;
+        }
         document.getElementById('eq-insp-ticker').textContent = '—';
-        document.getElementById('eq-insp-name').textContent = eqActiveSector === 'ALL' ? 'No stocks held or pending right now' : `No ${eqActiveSector.toLowerCase()} stocks in the current list`;
+        document.getElementById('eq-insp-name').textContent = eqActiveSector === 'ALL' ? 'No stocks held or queued right now' : `No ${eqActiveSector.toLowerCase()} stocks in the current list`;
         document.getElementById('eq-insp-sector').textContent = eqActiveSector === 'ALL' ? '' : eqActiveSector;
         document.getElementById('eq-insp-price').textContent = '—';
         document.getElementById('eq-insp-pct').textContent = '—';
         document.getElementById('eq-insp-pct').style.color = '';
         document.getElementById('eq-insp-status').textContent = 'NONE';
-        document.getElementById('eq-insp-action').textContent = eqActiveSector === 'ALL' ? 'Nothing to watch until the pilot buys' : 'Switch back to ALL to view active stocks';
+        document.getElementById('eq-insp-action').textContent = eqActiveSector === 'ALL' ? 'Nothing held or queued yet' : 'Switch back to ALL to view active stocks';
         return;
       }
       const meta = getEquityStatusAndAction(eq.pct);
@@ -184,6 +212,13 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
     function updateEquityScoreboard() {
       if (!document.getElementById('eq-count-up')) return;
+      if (!holdingsLoaded) {
+        document.getElementById('eq-count-up').textContent = '…';
+        document.getElementById('eq-count-down').textContent = '…';
+        document.getElementById('eq-top-flyer').textContent = 'Loading…';
+        document.getElementById('eq-deep-diver').textContent = 'Loading…';
+        return;
+      }
       const visible = eqActiveSector === 'ALL'
         ? equities
         : equities.filter(e => e.sector === eqActiveSector);
@@ -289,7 +324,14 @@ function isLightMode(){return document.documentElement.classList.contains("light
           const mx = e.clientX - rect.left;
           const my = e.clientY - rect.top;
           let found = null;
-          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          if (!holdingsLoaded) {
+        document.getElementById('eq-count-up').textContent = '…';
+        document.getElementById('eq-count-down').textContent = '…';
+        document.getElementById('eq-top-flyer').textContent = 'Loading…';
+        document.getElementById('eq-deep-diver').textContent = 'Loading…';
+        return;
+      }
+      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
           for (const eq of visible) {
             if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 28) {
               found = eq.ticker;
@@ -305,7 +347,14 @@ function isLightMode(){return document.documentElement.classList.contains("light
           const rect = eqCanvas.getBoundingClientRect();
           const mx = e.clientX - rect.left;
           const my = e.clientY - rect.top;
-          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          if (!holdingsLoaded) {
+        document.getElementById('eq-count-up').textContent = '…';
+        document.getElementById('eq-count-down').textContent = '…';
+        document.getElementById('eq-top-flyer').textContent = 'Loading…';
+        document.getElementById('eq-deep-diver').textContent = 'Loading…';
+        return;
+      }
+      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
           for (const eq of visible) {
             if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 30) {
               eqSelectedTicker = eq.ticker;
@@ -456,7 +505,14 @@ function isLightMode(){return document.documentElement.classList.contains("light
         eqSplashes = eqSplashes.filter(sp => sp.alpha > 0);
 
         // 6. Update & Render Rising Underwater Bubbles
-        const visible = eqActiveSector === 'ALL'
+        if (!holdingsLoaded) {
+        document.getElementById('eq-count-up').textContent = '…';
+        document.getElementById('eq-count-down').textContent = '…';
+        document.getElementById('eq-top-flyer').textContent = 'Loading…';
+        document.getElementById('eq-deep-diver').textContent = 'Loading…';
+        return;
+      }
+      const visible = eqActiveSector === 'ALL'
           ? equities
           : equities.filter(eq => eq.sector === eqActiveSector);
 

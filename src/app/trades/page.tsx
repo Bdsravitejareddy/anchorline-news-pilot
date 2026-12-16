@@ -46,6 +46,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
     const qs = p.toString();
     return `/trades${qs ? `?${qs}` : ""}`;
   };
+  const pendingSymbols = new Set(trades.filter(t => t.status === "pending").map(t => t.symbol));
   const match = (sym: string) => !query || sym.toUpperCase().includes(query);
   const shownOpen = openPositions.filter(r => match(r.symbol));
   const shownTrades = trades.filter(t => match(t.symbol) && (status === "all" || t.status === status));
@@ -138,7 +139,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
       </div>
 
       {error ? <Empty error={error}>Trade log is not available right now.</Empty> : status === "ideas"
-        ? <IdeasTable ideas={shownIdeas} minScore={minScore} query={query} />
+        ? <IdeasTable ideas={shownIdeas} pendingSymbols={pendingSymbols} minScore={minScore} query={query} />
         : <TradesTable trades={shownTrades} status={status} query={query} />}
     </>
   );
@@ -186,12 +187,12 @@ function TradesTable({ trades, status, query }: { trades: Trade[]; status: Filte
   );
 }
 
-function IdeasTable({ ideas, minScore, query }: { ideas: Decision[]; minScore: number | null; query: string }) {
+function IdeasTable({ ideas, pendingSymbols, minScore, query }: { ideas: Decision[]; pendingSymbols: Set<string>; minScore: number | null; query: string }) {
   if (!ideas.length) {
     return <Panel><Empty>{query ? <>No ideas match “{query}”.</> : "No ideas yet — every candidate the AI considers (bought or not) is listed here after each run."}</Empty></Panel>;
   }
   return (
-    <Panel flush title="Every idea the system considered" sub={<>Score = source trust (the main input) blended with the AI's conviction in the news (weights on the Strategy page); it must clear {minScore !== null ? minScore.toFixed(2) : "the threshold"} to buy. Position size grows with source trust.</>}>
+    <Panel flush title="Every idea the system considered" sub={<>One row per stock per run. Score = 50% source trust + 50% AI conviction; it must clear {minScore !== null ? minScore.toFixed(2) : "the threshold"} to buy.</>}>
       <div className="scroll-x">
         <table className="tbl">
           <thead>
@@ -199,7 +200,9 @@ function IdeasTable({ ideas, minScore, query }: { ideas: Decision[]; minScore: n
           </thead>
           <tbody>
             {ideas.map(d => {
-              const o = ideaOutcome(d);
+              const o = d.action === "buy" && pendingSymbols.has(d.symbol)
+                ? { label: "Queued", tone: "warn" as const }
+                : ideaOutcome(d);
               const lv = parseIdeaLevels(d.reason);
               const catalyst = ideaCatalyst(d.reason) ?? d.news[0]?.headline ?? "";
               return (

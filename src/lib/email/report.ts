@@ -134,22 +134,24 @@ export async function sendDailyReport(run: Run): Promise<void> {
   const dayChange = equity !== null && prevEq !== null && d.hasPrevReport ? equity - prevEq : null;
   const dayChangePct = dayChange !== null && prevEq ? (dayChange / prevEq) * 100 : null;
 
+  const buys = d.bought;
+  const queued = buys.filter(b => b.status === "pending");
+  const sells = d.sold;
+  const completed = d.closedAgg?.n ?? 0;
+  const hasFilledTrades = d.open.length > 0 || completed > 0;
+
   let spyLine: string | null = null;
   let spyText: string | null = null;
   const s0 = num(d.firstSpy?.spy_price), s1 = num(d.latestSpy?.spy_price), e0 = num(d.firstSpy?.equity), e1 = num(d.latestSpy?.equity);
   if (s0 && s1 && e0 && e1 && d.firstSpy && d.latestSpy && toDate(d.firstSpy.taken_at)?.getTime() !== toDate(d.latestSpy.taken_at)?.getTime()) {
     const spyRet = (s1 / s0 - 1) * 100, ourRet = (e1 / e0 - 1) * 100;
-    spyText = `Cash & portfolio ${pct(ourRet)} vs S&P 500 (SPY) ${pct(spyRet)} since pilot start ${ymd(d.firstSpy.taken_at)} (diff ${pct(ourRet - spyRet)}; strategy benchmark starts after first filled trade)`;
-    spyLine = `Cash &amp; portfolio ${colored(ourRet, pct(ourRet))} vs S&amp;P 500 (SPY) ${colored(spyRet, pct(spyRet))} since ${esc(ymd(d.firstSpy.taken_at))} → diff <b>${colored(ourRet - spyRet, pct(ourRet - spyRet))}</b> <span style="color:${C.muted};">(strategy benchmark starts after first fill)</span>`;
+    const prefix = hasFilledTrades ? "Portfolio" : "Cash portfolio vs. market";
+    spyText = `${prefix} ${pct(ourRet)} vs S&P 500 (SPY) ${pct(spyRet)} since ${ymd(d.firstSpy.taken_at)} (diff ${pct(ourRet - spyRet)}${hasFilledTrades ? "" : "; strategy benchmark starts after first fill"})`;
+    spyLine = `${prefix} ${colored(ourRet, pct(ourRet))} vs S&amp;P 500 (SPY) ${colored(spyRet, pct(spyRet))} since ${esc(ymd(d.firstSpy.taken_at))} → diff <b>${colored(ourRet - spyRet, pct(ourRet - spyRet))}</b>${hasFilledTrades ? "" : ` <span style="color:${C.muted};">(strategy benchmark starts after first fill)</span>`}`;
   }
 
-  const buys = d.bought;
-  const queued = buys.filter(b => b.status === "pending");
-  const sells = d.sold;
-  const completed = d.closedAgg?.n ?? 0;
-
   const reportDay = shortDay(istDate(now));
-  const subject = `Anchorline pilot — daily report ${reportDay}: ${buys.length} buy${buys.length === 1 ? "" : "s"}${queued.length ? ` (${queued.length} queued)` : ""}, ${sells.length} sell${sells.length === 1 ? "" : "s"}, ` +
+  const subject = `Anchorline pilot — daily report ${reportDay}: ${queued.length} queued · ${d.open.length} held · ${completed} closed, ` +
     (equity !== null ? `equity ${usd(equity, 0)} (${pct(totalRetPct)})` : "equity n/a");
 
   const html: string[] = [];
@@ -163,12 +165,11 @@ export async function sendDailyReport(run: Run): Promise<void> {
       dayChange !== null ? `${signedUsd(dayChange)} (${pct(dayChangePct)})` : "–"],
     ["Total return vs $100,000", totalRetPct !== null ? colored(totalRetPct, `${signedUsd(equity! - START_CAPITAL)} (${pct(totalRetPct)})`) : "–",
       totalRetPct !== null ? `${signedUsd(equity! - START_CAPITAL)} (${pct(totalRetPct)})` : "–"],
-    ["vs SPY", spyLine ?? "not enough snapshots yet", spyText ?? "not enough snapshots yet"],
+    [hasFilledTrades ? "vs SPY" : "Cash portfolio vs. market", spyLine ?? "not enough snapshots yet", spyText ?? "not enough snapshots yet"],
     ["Cash / invested", d.latest ? `${esc(usd(d.latest.cash))} / ${esc(usd(d.latest.positions_value))}` : "–", d.latest ? `${usd(d.latest.cash)} / ${usd(d.latest.positions_value)}` : "–"],
-    ["Completed trades", `<b>${completed}</b> of ${TRADE_TARGET} target · realised P&amp;L ${colored(d.closedAgg?.pnl, signedUsd(d.closedAgg?.pnl ?? 0))}` +
+    ["Orders & positions", `<b>${queued.length} queued · ${d.open.length} held · ${completed} closed</b> (target ${TRADE_TARGET}) · realised P&amp;L ${colored(d.closedAgg?.pnl, signedUsd(d.closedAgg?.pnl ?? 0))}` +
       (completed ? ` · ${d.closedAgg?.wins ?? 0} winners${d.closedAgg?.avg_alpha !== null && d.closedAgg?.avg_alpha !== undefined ? ` · avg alpha ${esc(pct(d.closedAgg.avg_alpha))}` : ""}` : ""),
-      `${completed} of ${TRADE_TARGET} target, realised P&L ${signedUsd(d.closedAgg?.pnl ?? 0)}${completed ? `, ${d.closedAgg?.wins ?? 0} winners` : ""}`],
-    ["Open positions", `${d.open.length}${queued.length ? ` (+${queued.length} queued for today's open)` : ""}`, `${d.open.length}${queued.length ? ` (+${queued.length} queued for today's open)` : ""}`],
+      `${queued.length} queued · ${d.open.length} held · ${completed} closed (target ${TRADE_TARGET}), realised P&L ${signedUsd(d.closedAgg?.pnl ?? 0)}${completed ? `, ${d.closedAgg?.wins ?? 0} winners` : ""}`],
   ];
   if (rules?.params.tradingPaused) sumRows.push(["Status", `<b style="color:${C.neg};">TRADING PAUSED</b>`, "TRADING PAUSED"]);
   if (!tradingLive(nyDate())) sumRows.push(["Mode", "Dry run (outside pilot window — no real paper orders)", "Dry run (outside pilot window)"]);

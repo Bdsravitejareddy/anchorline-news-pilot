@@ -2,6 +2,7 @@
 // Everything here is read-only and never throws: each loader is wrapped in `safe()`.
 import { q } from "./db";
 import { alpaca, type Position } from "./alpaca";
+import { cached } from "./cache";
 import { env, nyDate } from "./config";
 import {
   getEquitySeries, getOverview, getRuleChanges, getSources, getTrades, getTrustHistory, safe,
@@ -221,23 +222,25 @@ export type Dashboard = {
 };
 
 export async function getDashboard(): Promise<Dashboard> {
-  const trades = await safe(() => getTrades());
-  const [ov, series, positions, cycle, changes, trust, sources, cost] = await Promise.all([
-    safe(() => getOverview(trades.data)), safe(() => getEquitySeries()), safe(() => alpaca.positions()), safe(() => getLatestCycleDay()),
-    safe(() => getRuleChanges(10)), safe(() => getTrustHistory(10)), safe(() => getSources()), safe(() => getAiCost()),
-  ]);
-  const names = new Map((sources.data ?? []).map((s: Source) => [s.key, s.name]));
-  const o = ov.data;
-  const lr = o?.lastRun;
-  return {
-    overview: o, trades: trades.data ?? [], tradesError: trades.error, series: series.data,
-    open: openRows(trades.data ?? [], positions.data, o?.equity ?? null),
-    cycle: cycle.data, ruleChanges: changes.data ?? [],
-    trust: (trust.data ?? []).map(t => ({ ...t, name: names.get(t.source_key) ?? t.source_key })),
-    cost: cost.data, clock: pilotClock(),
-    lastRun: lr ? { kind: lr.kind, status: lr.status, dry_run: lr.dry_run, started_at: lr.started_at } : null,
-    errors: [trades.error, ov.error, series.error].filter((e): e is string => !!e),
-  };
+  return cached("dashboard:main", 30_000, async () => {
+    const trades = await safe(() => getTrades());
+    const [ov, series, positions, cycle, changes, trust, sources, cost] = await Promise.all([
+      safe(() => getOverview(trades.data)), safe(() => getEquitySeries()), safe(() => alpaca.positions()), safe(() => getLatestCycleDay()),
+      safe(() => getRuleChanges(10)), safe(() => getTrustHistory(10)), safe(() => getSources()), safe(() => getAiCost()),
+    ]);
+    const names = new Map((sources.data ?? []).map((s: Source) => [s.key, s.name]));
+    const o = ov.data;
+    const lr = o?.lastRun;
+    return {
+      overview: o, trades: trades.data ?? [], tradesError: trades.error, series: series.data,
+      open: openRows(trades.data ?? [], positions.data, o?.equity ?? null),
+      cycle: cycle.data, ruleChanges: changes.data ?? [],
+      trust: (trust.data ?? []).map(t => ({ ...t, name: names.get(t.source_key) ?? t.source_key })),
+      cost: cost.data, clock: pilotClock(),
+      lastRun: lr ? { kind: lr.kind, status: lr.status, dry_run: lr.dry_run, started_at: lr.started_at } : null,
+      errors: [trades.error, ov.error, series.error].filter((e): e is string => !!e),
+    };
+  });
 }
 
 // ---------------------------------------------------------------- sentences

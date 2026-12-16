@@ -62,11 +62,11 @@ export default async function Overview() {
         }
       />
 
-      {/* Opens every day with Today's Report */}
+      {/* Opens every day with Today's Report (full text collapsed by default) */}
       <TodaysReport d={d} report={reportRes.data} />
 
-      {/* Live water & floating stock animation */}
-      <StockMovement />
+      {/* First screen: portfolio value, held/queued counts, and what needs attention */}
+      <KpiRow d={d} />
 
       <div className="ov-insights">
         <Insights>
@@ -79,7 +79,8 @@ export default async function Overview() {
         </Insights>
       </div>
 
-      <KpiRow d={d} />
+      {/* Live water & floating stock animation */}
+      <StockMovement />
 
       <div className="cols cols-21 ov-row">
         <Panel title="Portfolio vs the market" sub="Value of the $100k account against the same money held in SPY" action={<Link href="/insights">Filter by family →</Link>}>
@@ -123,9 +124,9 @@ function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null
           <span className="tr-stat-s">{o?.pnl != null ? `${signedMoney(o.pnl)} (${signedPct(o.totalReturnPct)})` : "Syncing"}</span>
         </div>
         <div className="tr-stat">
-          <span className="tr-stat-l">Today&apos;s Activity</span>
-          <strong className="tr-stat-v">{todayPending.length} queued · {todayOpen.length} open · {todayClosed.length} closed</strong>
-          <span className="tr-stat-s">{todayPending.length ? `Queued: ${todayPending.map(t => t.symbol).join(", ")}` : "See Trades for full order history"}</span>
+          <span className="tr-stat-l">Orders &amp; Positions</span>
+          <strong className="tr-stat-v">{todayPending.length} queued · {todayOpen.length} held · {s?.closed ?? 0} closed</strong>
+          <span className="tr-stat-s">{todayPending.length ? `Queued for open: ${todayPending.map(t => t.symbol).join(", ")}` : "See Trades for full order history"}</span>
         </div>
         <div className="tr-stat">
           <span className="tr-stat-l">Pilot Progress</span>

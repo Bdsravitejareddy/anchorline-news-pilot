@@ -2,6 +2,7 @@
 // Manual interventions from the Strategy page. Every mutating action re-checks the admin cookie server-side,
 // and every change is logged publicly (interventions + rule_changes → evening report).
 import { revalidatePath } from "next/cache";
+import { clearCache } from "@/lib/cache";
 import { q, one } from "@/lib/db";
 import { getRules, saveRules, nyDate, tradingLive } from "@/lib/config";
 import { checkPassword, adminConfigured, isAdmin, setAdminCookie, clearAdminCookie } from "@/lib/admin-auth";
@@ -16,7 +17,10 @@ const MAX_INSTRUCTIONS = 25;
 const MAX_INSTRUCTION_LEN = 600;
 const SYMBOL_RE = /^[A-Z]{1,5}(\.[A-Z])?$/;
 
-const done = (ok: boolean, msg: string): ActionState => ({ ok, msg, at: Date.now() });
+const done = (ok: boolean, msg: string): ActionState => {
+  if (ok) clearCache();
+  return { ok, msg, at: Date.now() };
+};
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 /** Optional free-text "why" the operator gives; included in the log. */
 const why = (fd: FormData) => { const w = str(fd, "note").slice(0, 300); return w ? [`Reason given: ${w}`] : []; };

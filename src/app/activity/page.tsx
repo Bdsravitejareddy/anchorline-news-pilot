@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader, Panel, Insight, Insights, Pill, Empty, tradeStatusTone } from "../../components/ui";
 import { safe, getEmails, type EmailRow } from "../../lib/metrics";
-import { getRunsDetailed, getChanges, type RunDetail, type ChangeRow } from "../../lib/metrics-pages";
+import { getRunsDetailed, getChanges, runWarningNote, type RunDetail, type ChangeRow } from "../../lib/metrics-pages";
 import { timeNY, timeIST, dayIST } from "../../components/format";
 
 export const dynamic = "force-dynamic";
@@ -31,10 +31,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const dayAgo = Date.now() - 864e5;
   const recent = r.filter(x => x.started_at && Date.parse(x.started_at) > dayAgo);
   const failed = recent.filter(x => x.status === "error" || x.status === "timeout").length;
-  const withWarnings = recent.filter(x =>
-    x.status === "ok" &&
-    (x.log || []).some(l => /error|fail|timeout|timed out|deferred/i.test(`${l.msg ?? ""} ${JSON.stringify(l.data ?? "")}`)),
-  ).length;
+  const withWarnings = recent.filter(x => x.status === "ok" && Boolean(runWarningNote(x.log))).length;
   const clean = Math.max(0, recent.length - failed - withWarnings);
   if (r.length) {
     const last = r[0];
@@ -83,11 +80,14 @@ function Runs({ runs, error }: { runs: RunDetail[]; error: string | null }) {
       {groups.map(g => (
         <Panel key={g.day} title={g.day} sub={`${g.runs.length} run${g.runs.length === 1 ? "" : "s"} · India time`}>
           <ol className="timeline pa-runs">
-            {g.runs.map(r => (
-              <li key={r.id} className={`pa-run ${r.status}`}>
+            {g.runs.map(r => {
+              const warn = r.status === "ok" ? runWarningNote(r.log) : null;
+              return (
+              <li key={r.id} className={`pa-run ${warn ? "warn" : r.status}`}>
                 <div className="pa-run-head">
                   <b>{KIND_LABEL[r.kind] ?? r.kind}</b>
-                  <Pill tone={tradeStatusTone(r.status)}>{r.status}</Pill>
+                  {warn ? <Pill tone="warn">Completed with warnings</Pill> : <Pill tone={tradeStatusTone(r.status)}>{r.status}</Pill>}
+                  {warn ? <span className="small muted">{warn}</span> : null}
                   <Pill tone={r.dry_run ? "warn" : "accent"}>{r.dry_run ? "dry run" : "live"}</Pill>
                   <span className="muted small">#{r.id} · {dur(r.durationSec)}</span>
                 </div>
@@ -104,7 +104,8 @@ function Runs({ runs, error }: { runs: RunDetail[]; error: string | null }) {
                   </details>
                 ) : null}
               </li>
-            ))}
+              );
+            })}
           </ol>
         </Panel>
       ))}

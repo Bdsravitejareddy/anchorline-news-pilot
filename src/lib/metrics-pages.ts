@@ -2,6 +2,7 @@
 // Read-only queries. Every function may throw; pages wrap calls in `safe()` from ./metrics.
 import { q } from "./db";
 import { getRules } from "./config";
+import { cached } from "./cache";
 import { getTrades, getDecisions, type Trade, type Decision } from "./metrics";
 
 const num = (v: unknown): number | null => {
@@ -51,8 +52,41 @@ async function runInfo(id: number | null): Promise<RunInfo | null> {
 // ---------------------------------------------------------------- trades list
 export type TradesPage = { trades: Trade[]; ideas: Decision[] };
 export async function getTradesPage(): Promise<TradesPage> {
-  const [trades, ideas] = await Promise.all([getTrades(500), getDecisions(500).catch(() => [] as Decision[])]);
-  return { trades, ideas };
+  return cached("pages:trades", 30_000, async () => {
+    const [trades, rawIdeas] = await Promise.all([getTrades(500), getDecisions(500).catch(() => [] as Decision[])]);
+    // Keep one row per (run_id, symbol, action); preserve separate decisions across different runs.
+    const seen = new Set<string>();
+    const ideas = rawIdeas.filter(d => {
+      const k = `${d.run_id ?? "none"}:${d.symbol}:${d.action}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    return { trades, ideas };
+  });
+}
+
+/** Detect partial failures inside a run's JSON log (e.g. "1 of 4 analysis batches failed"). */
+export function runWarningNote(log: unknown): string | null {
+  if (!Array.isArray(log)) return null;
+  for (const entry of log as { msg?: unknown; data?: any }[]) {
+    const batches = entry?.data?.batches;
+    if (Array.isArray(batches) && batches.length) {
+      const failed = batches.filter((b: any) => b?.status === "error" || b?.status === "timeout").length;
+      const deferred = batches.filter((b: any) => b?.status === "deferred").length;
+      if (failed > 0) return `${failed} of ${batches.length} analysis batch${batches.length === 1 ? "" : "es"} failed`;
+      if (deferred > 0) return `${deferred} of ${batches.length} analysis batch${batches.length === 1 ? "" : "es"} deferred (time budget)`;
+    }
+  }
+  for (const entry of log as { msg?: unknown; data?: unknown }[]) {
+    const text = `${entry?.msg ?? ""} ${typeof entry?.data === "string" ? entry.data : ""}`;
+    const m = text.match(/analysis \((\d+) of (\d+) batches\)/i);
+    if (m) return `${m[1]} of ${m[2]} analysis batches failed`;
+    if (/FAILED:|timed out|time budget used up/i.test(text)) {
+      return String(entry?.msg ?? "A step logged a warning").slice(0, 120);
+    }
+  }
+  return null;
 }
 
 /** Pull stop / target / deadline / entry out of a decision's written reason (dry-run ideas have no trade row). */
