@@ -14,6 +14,7 @@ export const PAGES = [
   { href: "/health", label: "System health" },
 ];
 export const STAKEHOLDER_PAGES = [
+  { href: "/family-breakdown", label: "Family breakdown" },
   { href: "/family", label: "Client families" },
   { href: "/anand", label: "Owner summary" },
 ];

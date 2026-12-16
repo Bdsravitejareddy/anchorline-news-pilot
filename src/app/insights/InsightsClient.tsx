@@ -300,7 +300,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
       <Panel
         title={fam ? `${fam.name} performance vs S&P 500` : "Overall portfolio performance vs S&P 500"}
         sub={`Live equity curve scaled to ${fam ? `${fam.share_pct}% (${money(startVal)})` : "$100,000"} against the same capital in SPY`}
-        action={fam ? <Link href={`/family/${fam.id}`}>Open {fam.name} page →</Link> : <Link href="/family">All 14 families →</Link>}
+        action={fam ? <Link href={`/family/${fam.id}`}>Open {fam.name} page →</Link> : <Link href="/family-breakdown">Family breakdown →</Link>}
       >
         <EquityChart
           points={data.points}
@@ -315,6 +315,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
       <Panel
         title="10 Things to Know Right Now"
         sub="A plain-English summary of how the money is doing, what the AI is reading, and how it keeps risk in check"
+        action={<Link href="/family-breakdown">Family breakdown →</Link>}
       >
         <ol className="ins-ten-grid">
           {tenPoints.map(pt => (
@@ -329,74 +330,6 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
             </li>
           ))}
         </ol>
-      </Panel>
-
-      {/* Family Breakdown Table */}
-      <Panel
-        flush
-        title="Client Family Allocation Breakdown"
-        sub="Search or click any family to see their share of the portfolio and summary above"
-        action={
-          <div className="ins-select-wrap">
-            <input
-              type="search"
-              className="ins-search"
-              value={familyQuery}
-              onChange={e => setFamilyQuery(e.target.value)}
-              placeholder="Search family…"
-              aria-label="Search family table"
-            />
-            {familyQuery ? <button type="button" className="btn sm" onClick={() => setFamilyQuery("")}>Clear</button> : null}
-          </div>
-        }
-      >
-        <div className="scroll-x">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>Family</th>
-                <th className="num">Share</th>
-                <th className="num">Starting</th>
-                <th className="num">Current value</th>
-                <th className="num">Gain / loss</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredFamilies.length ? filteredFamilies.map(f => {
-                const k = f.share_pct / 100;
-                const val = data.equity !== null ? data.equity * k : null;
-                const g = data.pnl !== null ? data.pnl * k : null;
-                const active = selectedFamilyId === f.id;
-                return (
-                  <tr key={f.id} className={active ? "ins-row-active" : undefined}>
-                    <td>
-                      <button type="button" className="ins-row-btn" onClick={() => setSelectedFamilyId(active ? "all" : f.id)}>
-                        <span className="sym">{f.name}</span>
-                        <span className="sub">{f.contact.replace(/^Point of contact:\s*/i, "")}</span>
-                      </button>
-                    </td>
-                    <td className="num">{pct(f.share_pct, 1)}</td>
-                    <td className="num">{money(data.startingCapital * k)}</td>
-                    <td className="num">{money(val, true)}</td>
-                    <td className="num">{g !== null ? <Delta n={g}>{signedMoney(g, true)}</Delta> : "—"}</td>
-                    <td className="num">
-                      <button type="button" className="btn sm" onClick={() => setSelectedFamilyId(active ? "all" : f.id)}>
-                        {active ? "Show all" : "Filter"}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              }) : (
-                <tr>
-                  <td colSpan={6} className="muted" style={{ padding: "14px 10px" }}>
-                    No families match “{familyQuery}”.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
       </Panel>
     </div>
   );
