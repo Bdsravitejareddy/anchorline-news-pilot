@@ -64,7 +64,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
         next = (data.holdings || []).map(h => ({
           ticker: h.ticker,
           name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'About to be invested' }[h.status] || h.status,
-          sector: h.status,
+          sector: h.sector || 'TECH',
+          statusLabel: h.status,
           // Not invested yet: stays on the waterline at 0% (no drift, no market moves).
           uninvested: h.status === 'RECOMMENDED' || h.status === 'BUY PENDING',
           basePrice: h.basePrice,
@@ -74,14 +75,22 @@ function isLightMode(){return document.documentElement.classList.contains("light
         return; // keep the last good list
       }
       // Only rebuild the animation when the set of stocks changes, so it does not jump every refresh.
-      const key = next.map(e => e.ticker + ':' + e.sector).join(',');
+      const key = next.map(e => e.ticker + ':' + e.sector + ':' + e.statusLabel).join(',');
       if (key === holdingsKey) return;
       holdingsKey = key;
       initialEquities = next;
-      const all = document.querySelector('[data-sector="ALL"]');
-      if (all) all.textContent = 'ALL (' + initialEquities.length + ')';
+      updateSectorCounts();
       resetEquitiesState();
       initHoldingsMarquee();
+    }
+
+    function updateSectorCounts() {
+      document.querySelectorAll('.eq-sector-btn').forEach(btn => {
+        const sec = btn.dataset.sector;
+        if (!sec) return;
+        const count = sec === 'ALL' ? initialEquities.length : initialEquities.filter(e => e.sector === sec).length;
+        btn.textContent = sec + ' (' + count + ')';
+      });
     }
 
     let equities = [];
@@ -145,16 +154,17 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
     function updateEquityInspector() {
       if (!document.getElementById('eq-insp-ticker')) return;
-      const eq = equities.find(e => e.ticker === eqSelectedTicker) || equities[0];
+      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(e => e.sector === eqActiveSector);
+      const eq = visible.find(e => e.ticker === eqSelectedTicker) || visible[0];
       if (!eq) {
         document.getElementById('eq-insp-ticker').textContent = '—';
-        document.getElementById('eq-insp-name').textContent = 'No stocks held or pending right now';
-        document.getElementById('eq-insp-sector').textContent = '';
+        document.getElementById('eq-insp-name').textContent = eqActiveSector === 'ALL' ? 'No stocks held or pending right now' : `No ${eqActiveSector.toLowerCase()} stocks in the current list`;
+        document.getElementById('eq-insp-sector').textContent = eqActiveSector === 'ALL' ? '' : eqActiveSector;
         document.getElementById('eq-insp-price').textContent = '—';
         document.getElementById('eq-insp-pct').textContent = '—';
         document.getElementById('eq-insp-pct').style.color = '';
         document.getElementById('eq-insp-status').textContent = 'NONE';
-        document.getElementById('eq-insp-action').textContent = 'Nothing to watch until the pilot buys';
+        document.getElementById('eq-insp-action').textContent = eqActiveSector === 'ALL' ? 'Nothing to watch until the pilot buys' : 'Switch back to ALL to view active stocks';
         return;
       }
       const meta = getEquityStatusAndAction(eq.pct);
@@ -238,6 +248,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
           });
           btn.className = 'eq-sector-btn btn-ink px-3 py-1.5 text-[11px] font-semibold uppercase';
           eqActiveSector = btn.dataset.sector;
+          updateEquityInspector();
           updateEquityScoreboard();
         });
       });
@@ -304,8 +315,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
           }
         });
       }
-      const all = document.querySelector('[data-sector="ALL"]');
-      if (all && initialEquities.length) all.textContent = 'ALL (' + initialEquities.length + ')';
+      updateSectorCounts();
       updateEquityInspector();
       updateEquityScoreboard();
       if (!eqAnimRunning) {
