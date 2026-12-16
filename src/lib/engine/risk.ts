@@ -141,7 +141,7 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     }
     // Trust is the main input; the AI's conviction in the news is the other part (see blendedScore in util.ts).
     const score = blendedScore(c.conviction, sourceTrust, p.trustWeight);
-    if (score <= p.minScore) { reject(c, `score ${score.toFixed(2)} is not above minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
+    if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} is below minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));
     if (!price) { reject(c, "no price available", score, sourceTrust, sourceKey); continue; }

@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     const trust = Math.max(0, ...c.news_ids.map(id => a.sources.get(a.batch.get(id)?.source_key ?? "")?.trust ?? 0));
     const score = blendedScore(c.conviction, trust, p.trustWeight);
     return { ...c, trust: +trust.toFixed(2), score: +score.toFixed(2),
-      passes: score > p.minScore,
+      passes: score >= p.minScore,
       cited: c.news_ids.map(id => a.batch.get(id)?.headline ?? `(id ${id} not in batch)`) };
   });
   return NextResponse.json({ batchSize: a.batch.size, minScore: p.minScore,

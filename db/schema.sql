@@ -222,12 +222,12 @@ CREATE TABLE IF NOT EXISTS pending_rule_changes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   resolved_at TIMESTAMPTZ
 );
--- Buy score: 0.5 × trust + 0.5 × conviction, buy when above 0.75 (replaces conviction × trust >= 0.55 and the
+-- Buy score: 0.5 × trust + 0.5 × conviction, buy when at least 0.75 (replaces conviction × trust >= 0.55 and the
 -- separate conviction floor). One-time change for existing databases, guarded by rules.score_rev.
 ALTER TABLE rules ADD COLUMN IF NOT EXISTS score_rev INT NOT NULL DEFAULT 0;
 INSERT INTO interventions (action, detail, actor)
   SELECT 'params', jsonb_build_object(
-      'summary', 'Buy score is now 0.5 x source trust + 0.5 x AI conviction, and an idea must score above 0.75. The separate conviction floor is removed.',
+      'summary', 'Buy score is now 0.5 x source trust + 0.5 x AI conviction, and an idea must score at least 0.75. The separate conviction floor is removed.',
       'minScore', jsonb_build_object('from', params->'minScore', 'to', 0.75),
       'trustWeight', jsonb_build_object('from', params->'trustWeight', 'to', 0.5)),
     'system (approved by the operator)'
