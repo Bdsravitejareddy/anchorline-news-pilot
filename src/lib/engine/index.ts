@@ -1,14 +1,13 @@
 // Engine entry points used by the cron routes.
 //   tradingCycle: reconcile → ingest news → analyse → risk gate → execute
 //   exitCycle:    reconcile → exits → reconcile
-import { getRules, isLastPilotDay, nyDate } from "../config";
-import { alpaca } from "../alpaca";
+import { getRules, isLastPilotDay } from "../config";
 import type { Run } from "../runs";
 import { reconcile } from "./reconcile";
 import { ingestNews } from "./news";
 import { analyzeNews } from "./analyze";
 import { riskFilter } from "./risk";
-import { executeBuys } from "./execute";
+import { executeBuys, buyWindow } from "./execute";
 import { runExits, type ExitAction } from "./exits";
 import { effectiveParams, sleep } from "./util";
 
@@ -40,12 +39,11 @@ export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
     run.note(out.noTradeReason);
     return out;
   }
-  // Don't burn fresh news on an analysis whose orders couldn't be placed (weekend/holiday/after hours):
-  // leave it unanalysed for the next session's morning run.
-  const clock = await alpaca.clock();
-  const today = nyDate();
-  if (!clock.is_open && nyDate(new Date(clock.next_open)) !== today) {
-    out.noTradeReason = `Market closed (next open ${clock.next_open}); news ingested, analysis deferred.`;
+  // Don't burn fresh news on an analysis whose orders couldn't be placed (weekend/holiday/after hours,
+  // or during the 1-hour post-open wait before 10:30 NY): leave it unanalysed for the next live buy slot.
+  const win = await buyWindow();
+  if (!win.ok) {
+    out.noTradeReason = `${win.why}; news ingested, analysis deferred.`;
     run.note(out.noTradeReason);
     return out;
   }

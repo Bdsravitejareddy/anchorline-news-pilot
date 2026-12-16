@@ -34,18 +34,34 @@ export function writeReason(a: Accepted, deadline: string, stop: number, tp: num
 }
 
 /**
- * May we submit buys now? Yes if the market is open (and not about to close), or if it's closed but opens later today
- * (pre-open orders queue for the open). Otherwise orders would sit over a night/weekend — skip.
+ * May we submit buys now?
+ * Clause: wait the first 1 hour after the 09:30 NY market open (no pre-open bell orders, no buys before 10:30 NY)
+ * so opening-bell volatility settles first, and stop buying 20 minutes before the close.
  */
+const FIRST_BUY_NY_HM = "10:30";
+
+function nyHm(d: Date): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d).map(p => [p.type, p.value]));
+  return `${parts.hour}:${parts.minute}`;
+}
+
 export async function buyWindow(): Promise<{ ok: boolean; why?: string; entryDate: string; preOpen?: boolean }> {
   const clock = await alpaca.clock();
   const today = nyDate();
   if (clock.is_open) {
+    const hm = nyHm(new Date(clock.timestamp));
+    if (hm < FIRST_BUY_NY_HM) {
+      return { ok: false, why: `waiting for the first hour of market trading to settle (buys start at ${FIRST_BUY_NY_HM} NY; now ${hm} NY)`, entryDate: today };
+    }
     const mins = (new Date(clock.next_close).getTime() - new Date(clock.timestamp).getTime()) / 60000;
     if (mins < MIN_MINUTES_BEFORE_CLOSE) return { ok: false, why: `market closes in ${mins.toFixed(0)} min`, entryDate: today };
     return { ok: true, entryDate: today };
   }
-  if (nyDate(new Date(clock.next_open)) === today) return { ok: true, entryDate: today, preOpen: true };
+  if (nyDate(new Date(clock.next_open)) === today) {
+    return { ok: false, why: `waiting until 1 hour after the US open (${FIRST_BUY_NY_HM} NY) before investing`, entryDate: today };
+  }
   return { ok: false, why: `market closed; next open ${clock.next_open}`, entryDate: today };
 }
 

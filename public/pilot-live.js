@@ -71,8 +71,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
           name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Queued for open', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'About to be invested' }[h.status] || h.status,
           sector: h.sector || 'TECH',
           statusLabel: h.status,
-          // Not invested yet: stays on the waterline at 0% (no drift, no market moves).
-          uninvested: h.status === 'RECOMMENDED' || h.status === 'BUY PENDING',
+          // Not invested yet or already closed: stays locked at its real % (no simulated drift).
+          uninvested: h.status === 'RECOMMENDED' || h.status === 'BUY PENDING' || h.status === 'SOLD TODAY',
           basePrice: h.basePrice,
           pct: h.pct
         }));
@@ -556,7 +556,14 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
           const isSelected = eq.ticker === eqSelectedTicker;
           const isHovered = eq.ticker === eqHoveredTicker;
-          const accent = light ? '#737373' : '#9CA3AF'; // grey: held or pending by the pilot
+          const accent = eq.pct > 0 ? upColor : eq.pct < 0 ? downColor : (light ? '#737373' : '#9CA3AF');
+          const badgeFill = isSelected
+            ? accent
+            : eq.pct > 0
+              ? (light ? 'rgba(5, 150, 105, 0.12)' : 'rgba(52, 211, 153, 0.14)')
+              : eq.pct < 0
+                ? (light ? 'rgba(220, 38, 38, 0.12)' : 'rgba(248, 113, 113, 0.14)')
+                : bg;
 
           // Vertical Altitude / Depth Tether to Waterline
           eqCtx.save();
@@ -608,13 +615,13 @@ function isLightMode(){return document.documentElement.classList.contains("light
             eqCtx.restore();
           }
 
-          // Crisp Architectural Ticker Badge
+          // Crisp Architectural Ticker Badge (green in gain, red in loss, grey when flat)
           const badgeW = 54;
           const badgeH = 22;
-          eqCtx.fillStyle = isSelected ? ink : bg;
+          eqCtx.fillStyle = badgeFill;
           eqCtx.fillRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
           eqCtx.strokeStyle = isSelected || isHovered ? ink : accent;
-          eqCtx.lineWidth = isSelected || isHovered ? 2 : 1.25;
+          eqCtx.lineWidth = isSelected || isHovered ? 2 : 1.5;
           eqCtx.strokeRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
 
           // Ticker Label
