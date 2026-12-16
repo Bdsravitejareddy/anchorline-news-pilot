@@ -4,6 +4,7 @@ import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, ScoreBar, Delta,
 import { safe, tradeStats, type Trade, type Decision } from "../../lib/metrics";
 import { getTradesPage, getMinScore, ideaOutcome, ideaCatalyst, parseIdeaLevels } from "../../lib/metrics-pages";
 import { getDashboard, shortText } from "../../lib/insights";
+import { explainSkipReason } from "../../lib/explain-skip";
 import { signedMoney, signedPct, price, dayNY, timeNY, ymd, exitLabel, pct } from "../../components/format";
 
 export const dynamic = "force-dynamic";
@@ -14,8 +15,11 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["key"];
 
-const SKIP_LABEL: Record<string, string> = { dry_run: "Dry run — no orders before the pilot" };
-const skipText = (d: Decision) => (d.skip_reason ? SKIP_LABEL[d.skip_reason] ?? d.skip_reason.replace(/_/g, " ") : null);
+const skipText = (d: Decision) => {
+  if (!d.skip_reason) return null;
+  const ex = explainSkipReason(d.skip_reason);
+  return `${ex.title} — ${ex.explanation}`;
+};
 
 export default async function TradesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;

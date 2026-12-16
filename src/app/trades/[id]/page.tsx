@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, ScoreBar, Delta, Empty, tradeStatusTone } from "../../../components/ui";
 import { safe } from "../../../lib/metrics";
 import { getTradeDetail, getIdeaDetail, ideaOutcome, ideaCatalyst, type Evidence, type RunInfo } from "../../../lib/metrics-pages";
+import { explainSkipReason } from "../../../lib/explain-skip";
 import { money, signedMoney, signedPct, price, timeBoth, timeNY, ymd, exitLabel, score as fmtScore } from "../../../components/format";
 
 export const dynamic = "force-dynamic";
@@ -116,9 +117,10 @@ async function IdeaView({ id }: { id: number }) {
   const catalyst = ideaCatalyst(d.reason) ?? evidence[0]?.headline ?? "Idea";
   const sc = d.score ?? (d.conviction !== null && d.source_trust !== null ? d.source_trust * 0.5 + d.conviction * 0.5 : null);
   const reason = (d.reason ?? "").replace(/^Bought /, d.action === "buy" ? "Bought " : "Would buy ");
+  const skipInfo = d.action === "skip" ? explainSkipReason(d.skip_reason) : null;
   const ins: { tone: "pos" | "neg" | "warn" | "info" | ""; text: ReactNode }[] = [];
-  if (d.skip_reason === "dry_run") ins.push({ tone: "info", text: <>This idea passed every check, but the system is in <b>dry-run</b> before the pilot starts, so <b>no order was placed</b>.</> });
-  else if (d.action === "skip") ins.push({ tone: "", text: <>The system <b>passed</b> on this idea: {d.skip_reason?.replace(/_/g, " ") ?? "no reason recorded"}.</> });
+  if (d.skip_reason === "dry_run") ins.push({ tone: "info", text: <><b>{skipInfo!.title}:</b> {skipInfo!.explanation}</> });
+  else if (skipInfo) ins.push({ tone: "warn", text: <><b>Why the system passed — {skipInfo.title}:</b> {skipInfo.explanation}</> });
   else ins.push({ tone: "pos", text: <>This idea was <b>bought</b> — see the trade log for its result.</> });
   if (sc !== null && minScore !== null) ins.push({ tone: sc >= minScore ? "pos" : "warn", text: <>Score <b>{sc.toFixed(2)}</b> {sc >= minScore ? "cleared" : "fell short of"} the {minScore.toFixed(2)} threshold (50% source trust {fmtScore(d.source_trust)} + 50% conviction {fmtScore(d.conviction)}).</> });
   if (levels.deadline) ins.push({ tone: "", text: <>Plan: buy near {price(levels.entry)}, stop {price(levels.stop)}, target {price(levels.target)}, sell by <b>{ymd(levels.deadline)}</b>.</> });
@@ -133,7 +135,13 @@ async function IdeaView({ id }: { id: number }) {
       <Insights>{ins.slice(0, 3).map((x, i) => <Insight key={i} tone={x.tone}>{x.text}</Insight>)}</Insights>
       <div className="cols cols-21">
         <div className="stack">
-          <Panel title={d.action === "buy" ? "Why the system bought" : "Why the system wanted to buy"}>
+          {skipInfo ? (
+            <Panel title="Why the system passed" sub={skipInfo.title}>
+              <p style={{ marginTop: 0 }}>{skipInfo.explanation}</p>
+              <p className="muted small" style={{ marginBottom: 0 }}>Rule check detail: <code>{skipInfo.raw}</code></p>
+            </Panel>
+          ) : null}
+          <Panel title={d.action === "buy" ? "Why the system bought" : "Why the AI liked this news"}>
             <p className="pa-catalyst-lg"><b>Catalyst:</b> {catalyst}</p>
             <blockquote className="quote pa-reason">{paragraphs(reason) || "No written reason recorded."}</blockquote>
           </Panel>

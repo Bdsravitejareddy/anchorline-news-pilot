@@ -4,6 +4,7 @@ import { score, timeBoth, ymd, price, pct, signedPct } from "@/components/format
 import { tradingLive, env } from "@/lib/config";
 import { isAdmin, adminConfigured } from "@/lib/admin-auth";
 import { getStrategyData, EDITABLE_PARAMS, PARAM_LABEL, paramBounds, paramStep, type DecisionView, type StrategyData, type InterventionView } from "@/lib/strategy";
+import { explainSkipReason } from "@/lib/explain-skip";
 import { ActionForm, WeightControl, RunNowForm } from "./forms";
 import {
   unlockAction, lockAction, setPausedAction, setSourceWeightAction, setParamsAction, blockSymbolAction,
@@ -275,7 +276,15 @@ function DecisionCard({ x, minScore, trustWeight, srcName }: { x: DecisionView; 
             {x.source_key ? <> · source: {srcName(x.source_key)}</> : null}</>
         ) : <>conviction {score(x.conviction)} · not scored (failed an earlier check)</>}
       </div>
-      {x.verdict === "rejected" && x.skip_reason ? <div className="sx-why"><b>Why rejected:</b> {x.skip_reason}</div> : null}
+      {x.verdict === "rejected" && x.skip_reason ? (() => {
+        const ex = explainSkipReason(x.skip_reason);
+        return (
+          <div className="sx-why">
+            <b>Why the system passed — {ex.title}:</b> {ex.explanation}{" "}
+            <span className="muted">({ex.raw})</span>
+          </div>
+        );
+      })() : null}
       {reason.length > 420
         ? <details className="sx-reason"><summary>{reason.slice(0, 400)}… <span className="muted">(more)</span></summary>{reason}</details>
         : <p className="sx-reason">{reason}</p>}
