@@ -75,9 +75,9 @@ Skip only clear traps:
 - News that is not about the company itself (sector or macro commentary).
 
 conviction (0..1) = how clearly and strongly the news is positive for this stock over the next few trading days:
-  0.55-0.65 = clearly positive but ordinary (a routine upgrade, a modest contract, a solid beat);
+  0.5-0.65 = clearly positive but ordinary (a routine upgrade, a modest contract, a solid beat);
   0.65-0.8 = strong, material news (a big beat with raised guidance, a major contract, an approval);
-  above 0.8 = exceptional. Below 0.55 = not clearly positive; it will not be bought.
+  above 0.8 = exceptional. Below 0.5 = not clearly positive; it will not be bought.
 - Consider source reliability: SEC filings are primary documents; newswire releases are written by the company and can oversell.
 - If nothing in the batch is clearly good company news, return zero candidates.
 

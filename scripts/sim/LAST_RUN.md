@@ -40,7 +40,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | No position above 10% of the $100k book | largest ≈ 0.54% |
 | ✅ | Cash never went negative | final cash $100008.58 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
-| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
+| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached / [Anchorline alert] A run was cut off before it finished |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
 | ✅ | Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5 | 10 / 100 / 1000 / 10000 |

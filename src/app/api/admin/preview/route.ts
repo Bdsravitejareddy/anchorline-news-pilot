@@ -4,8 +4,7 @@ import { NextResponse } from "next/server";
 import { authorized, Run } from "@/lib/runs";
 import { getRules } from "@/lib/config";
 import { analyzeNews } from "@/lib/engine/analyze";
-import { MIN_CONVICTION } from "@/lib/engine/risk";
-import { effectiveParams } from "@/lib/engine/util";
+import { blendedScore, effectiveParams } from "@/lib/engine/util";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -18,11 +17,11 @@ export async function GET(req: Request) {
   const a = await analyzeNews(run, rules, { preview: true });
   const candidates = a.candidates.map(c => {
     const trust = Math.max(0, ...c.news_ids.map(id => a.sources.get(a.batch.get(id)?.source_key ?? "")?.trust ?? 0));
-    const score = c.conviction * trust;
+    const score = blendedScore(c.conviction, trust, p.trustWeight);
     return { ...c, trust: +trust.toFixed(2), score: +score.toFixed(2),
-      passes: c.conviction >= MIN_CONVICTION && score >= p.minScore,
+      passes: c.conviction >= p.minConviction && score >= p.minScore,
       cited: c.news_ids.map(id => a.batch.get(id)?.headline ?? `(id ${id} not in batch)`) };
   });
-  return NextResponse.json({ batchSize: a.batch.size, minScore: p.minScore, minConviction: MIN_CONVICTION,
+  return NextResponse.json({ batchSize: a.batch.size, minScore: p.minScore, minConviction: p.minConviction,
     macroNote: a.macroNote, noTradeReason: a.noTradeReason, candidates, log: run.log });
 }

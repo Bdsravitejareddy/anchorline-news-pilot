@@ -216,7 +216,7 @@ export type ParamPatchResult = {
 };
 
 const NUMERIC_KEYS = ["maxPositionPct", "targetPositionPct", "minCashPct", "maxOpenPositions", "maxHoldTradingDays", "stopLossPct",
-  "takeProfitPct", "minScore", "maxNewTradesPerRun", "minPrice"] as const;
+  "takeProfitPct", "minScore", "trustWeight", "minConviction", "maxNewTradesPerRun", "minPrice"] as const;
 const INTEGER_KEYS = new Set(["maxOpenPositions", "maxHoldTradingDays", "maxNewTradesPerRun"]);
 const BOOL_KEYS = ["allowShort", "tradingPaused"] as const;
 const LIST_KEYS = ["blockedSymbols", "blockedSectors"] as const;
@@ -224,7 +224,7 @@ const LIST_KEYS = ["blockedSymbols", "blockedSectors"] as const;
 export const PARAM_LABELS: Record<string, string> = {
   maxPositionPct: "Max per stock (% of equity)", targetPositionPct: "Normal position size (% of equity)", minCashPct: "Minimum cash kept (%)",
   maxOpenPositions: "Max open positions", maxHoldTradingDays: "Max holding period (trading days)", stopLossPct: "Stop-loss (%)",
-  takeProfitPct: "Take-profit (%)", minScore: "Minimum signal score (0–1)", maxNewTradesPerRun: "Max new trades per run", minPrice: "Minimum share price ($)",
+  takeProfitPct: "Take-profit (%)", minScore: "Minimum signal score (0–1)", trustWeight: "Weight of source trust in the score (0–1)", minConviction: "Minimum AI conviction (0–1)", maxNewTradesPerRun: "Max new trades per run", minPrice: "Minimum share price ($)",
   allowShort: "Short selling allowed", tradingPaused: "Trading paused", blockedSymbols: "Blocked symbols", blockedSectors: "Blocked sectors",
 };
 

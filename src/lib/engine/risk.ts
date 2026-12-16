@@ -5,7 +5,7 @@ import { askJson } from "../gemini";
 import { nyDate, type Rules, type RuleParams } from "../config";
 import type { Run } from "../runs";
 import type { Analysis, Candidate, NewsRow } from "./analyze";
-import { TRUST_START, effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
+import { TRUST_START, blendedScore, effectiveParams, num, sizePosition, textMentionsCompany } from "./util";
 
 const ALLOWED_EXCHANGES = new Set(["NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"]);
 
@@ -23,8 +23,8 @@ export async function marketQuality(symbol: string): Promise<{ advUsd: number | 
     return { advUsd: null, atrPct: null };
   }
 }
-/** Conviction 0.5 is a coin flip: never trade below this, whatever the source trust. */
-export const MIN_CONVICTION = 0.55;
+/** Kept for the admin preview: the conviction floor now comes from the rules (minConviction). */
+export const MIN_CONVICTION_DEFAULT = 0.5;
 
 export type Accepted = Candidate & {
   price: number; qty: number; score: number; sourceKey: string; sourceTrust: number; assetName: string; cited: NewsRow[];
@@ -141,10 +141,9 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
       const t = analysis.sources.get(n.source_key)?.trust ?? TRUST_START;
       if (t > sourceTrust) { sourceTrust = t; sourceKey = n.source_key; }
     }
-    if (c.conviction < MIN_CONVICTION) { reject(c, `conviction ${c.conviction.toFixed(2)} < ${MIN_CONVICTION} (no edge)`, null, sourceTrust, sourceKey); continue; }
-    // The decision rests on the news: the AI's conviction, discounted only if the source has been leading us wrong
-    // (trust < 1). Trust above 1 never lowers the bar for weak news; it only makes the position bigger (see sizePosition).
-    const score = c.conviction * Math.min(sourceTrust, 1);
+    if (c.conviction < p.minConviction) { reject(c, `conviction ${c.conviction.toFixed(2)} < ${p.minConviction} (not clearly positive news)`, null, sourceTrust, sourceKey); continue; }
+    // Trust is the main input; the AI's conviction in the news is the other part (see blendedScore in util.ts).
+    const score = blendedScore(c.conviction, sourceTrust, p.trustWeight);
     if (score < p.minScore) { reject(c, `score ${score.toFixed(2)} < minScore ${p.minScore}`, score, sourceTrust, sourceKey); continue; }
 
     const price = num(await alpaca.latestTrade(c.symbol).catch(() => null));

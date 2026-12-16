@@ -151,7 +151,7 @@ function IdeasTable({ ideas, minScore, query }: { ideas: Decision[]; minScore: n
     return <Panel><Empty>{query ? <>No ideas match “{query}”.</> : "No ideas yet — every candidate the AI considers (bought or not) is listed here after each run."}</Empty></Panel>;
   }
   return (
-    <Panel flush title="Every idea the system considered" sub={<>Score = AI conviction × source trust (capped at 1); it must clear {minScore !== null ? minScore.toFixed(2) : "the threshold"} to buy. Position size grows with source trust.</>}>
+    <Panel flush title="Every idea the system considered" sub={<>Score = source trust (the main input) blended with the AI's conviction in the news (weights on the Strategy page); it must clear {minScore !== null ? minScore.toFixed(2) : "the threshold"} to buy. Position size grows with source trust.</>}>
       <div className="scroll-x">
         <table className="tbl">
           <thead>

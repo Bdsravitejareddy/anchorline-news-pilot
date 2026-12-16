@@ -110,7 +110,7 @@ async function main() {
     { symbol: "OTCX", conviction: 0.8 },                     // OTC
     { symbol: "GHST", conviction: 0.8, cite: "bogus" },      // cites a news id that was never shown
     { symbol: "MISC", conviction: 0.8, cite: { symbolOf: "NOVA" } }, // cites someone else's news
-    { symbol: "LOWC", conviction: 0.52 },                    // below conviction floor
+    { symbol: "LOWC", conviction: 0.45 },                    // below the conviction floor (0.5)
   ];
   const m1 = await cron("morning", D1, "08:00");
   check("Day 1 morning run succeeds", m1.status === 200, `HTTP ${m1.status}`);

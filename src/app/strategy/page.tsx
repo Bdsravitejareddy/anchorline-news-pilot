@@ -126,7 +126,7 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
           <ol className="sx-steps">
             <li><b>Read the news.</b> Every run pulls fresh items from {d.sources.filter(s => s.weight > 0).length} sources (SEC 8-Ks, newswires, Fed, Google Alerts){d.sources.some(s => s.weight === 0) ? `; muted: ${d.sources.filter(s => s.weight === 0).map(s => s.key).join(", ")}` : ""}.</li>
             <li><b>AI proposes ideas.</b> Gemini looks for specific company events likely to lift a stock within the holding window, cites the news, and gives a calibrated conviction (0–1).</li>
-            <li><b>Decide on the news.</b> score = conviction × source trust capped at 1 (trust = learned trust × manual weight, 0–2, every source starts at 1). Ideas need <b>score ≥ {p.minScore}</b>, so the news itself must convince; a source that has led us wrong needs stronger news.</li>
+            <li><b>Decide on the news.</b> score = {Math.round(p.trustWeight * 100)}% source trust (capped at 1) + {Math.round((1 - p.trustWeight) * 100)}% AI conviction; the news must also be at least {p.minConviction} conviction (trust = learned trust × manual weight, 0–2, every source starts at 1). Ideas need <b>score ≥ {p.minScore}</b>, so the news itself must convince; a source that has led us wrong needs stronger news.</li>
             <li><b>Hard checks.</b> Long-only, listed US stocks ≥ ${p.minPrice}, the cited news must name the company, not already held, not blocked, and must pass the standing instructions (compliance check fails closed).</li>
             <li><b>Size by trust.</b> Best scores first; ${p.baseStakeUsd} for a source at trust 1.0, ×10 for every +{p.stakeTenfoldPerTrust} of trust it earns (less below 1.0), whole shares, never above {p.maxPositionPct}% per stock, keeping {p.minCashPct}% cash. At most {p.maxNewTradesPerRun} new trades per run and {p.maxOpenPositions} open.</li>
             <li><b>Protect &amp; exit.</b> Bracket order with stop-loss −{p.stopLossPct}% and take-profit +{p.takeProfitPct}%; sold by trading day {p.maxHoldTradingDays} at the latest.</li>
@@ -134,7 +134,7 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
           </ol>
           <dl className="dl sx-dl">
             <dt>Trading</dt><dd>{p.tradingPaused ? <Pill tone="warn">Paused</Pill> : <Pill tone="pos">Active</Pill>} {live ? "live paper orders" : `dry run until ${env.pilotStart()}`}</dd>
-            <dt>Buy bar</dt><dd>{p.minScore} (conviction × trust capped at 1)</dd>
+            <dt>Buy bar</dt><dd>{p.minScore} (trust {Math.round(p.trustWeight * 100)}% + conviction {Math.round((1 - p.trustWeight) * 100)}%; conviction ≥ {p.minConviction})</dd>
             <dt>Stake / max size</dt><dd>${p.baseStakeUsd} at trust 1.0, ×10 per +{p.stakeTenfoldPerTrust} trust / {pct(p.maxPositionPct, 1)} of equity</dd>
             <dt>Cash floor</dt><dd>{pct(p.minCashPct, 0)}</dd>
             <dt>New trades per run</dt><dd>{p.maxNewTradesPerRun}</dd>
@@ -268,7 +268,7 @@ function DecisionCard({ x, minScore, srcName }: { x: DecisionView; minScore: num
         {x.conviction !== null && x.source_trust !== null ? (
           <>conviction {score(x.conviction)} × trust {score(x.source_trust)}
             {x.learned !== null && x.weight !== null ? <> (learned {score(x.learned)} × weight {x.weight.toFixed(1)})</> : null}
-            {" "}= <b>{score(x.score ?? x.conviction * x.source_trust)}</b> vs threshold {minScore}
+            {" "}= <b>{score(x.score ?? x.source_trust * 0.6 + x.conviction * 0.4)}</b> vs threshold {minScore}
             {x.source_key ? <> · source: {srcName(x.source_key)}</> : null}</>
         ) : <>conviction {score(x.conviction)} · not scored (failed an earlier check)</>}
       </div>
