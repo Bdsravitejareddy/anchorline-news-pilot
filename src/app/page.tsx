@@ -135,7 +135,7 @@ function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null
         <div className="tr-stat">
           <span className="tr-stat-l">Cash / AI Spend</span>
           <strong className="tr-stat-v">{pct(o?.cashPct, 1)} cash</strong>
-          <span className="tr-stat-s">AI cost to date: {money(o?.aiCostUsd, true)} ({o?.aiCalls ?? 0} calls)</span>
+          <span className="tr-stat-s">AI cost to date: {money(d.cost?.total ?? 0, true)} ({d.cost?.calls ?? 0} calls)</span>
         </div>
       </div>
 
