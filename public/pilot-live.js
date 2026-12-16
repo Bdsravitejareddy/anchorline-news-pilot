@@ -228,16 +228,20 @@ function isLightMode(){return document.documentElement.classList.contains("light
         : 'btn-ink px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider';
     }
 
-    document.querySelectorAll('.eq-sector-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.eq-sector-btn').forEach(b => {
-          b.className = 'eq-sector-btn btn-ghost px-3 py-1.5 text-[11px] uppercase';
+    function bindSectorButtons() {
+      document.querySelectorAll('.eq-sector-btn').forEach(btn => {
+        if (btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.eq-sector-btn').forEach(b => {
+            b.className = 'eq-sector-btn btn-ghost px-3 py-1.5 text-[11px] uppercase';
+          });
+          btn.className = 'eq-sector-btn btn-ink px-3 py-1.5 text-[11px] font-semibold uppercase';
+          eqActiveSector = btn.dataset.sector;
+          updateEquityScoreboard();
         });
-        btn.className = 'eq-sector-btn btn-ink px-3 py-1.5 text-[11px] font-semibold uppercase';
-        eqActiveSector = btn.dataset.sector;
-        updateEquityScoreboard();
       });
-    });
+    }
 
     // Live 600ms Equity Micro-Ticks
     setInterval(() => {
@@ -258,50 +262,78 @@ function isLightMode(){return document.documentElement.classList.contains("light
       updateEquityScoreboard();
     }, 600);
 
-    const eqCanvas = document.getElementById('equityAltitudeCanvas');
-    const eqCtx = eqCanvas ? eqCanvas.getContext('2d') : null;
+    let eqCanvas = null;
+    let eqCtx = null;
+    let eqAnimRunning = false;
 
-    if (eqCanvas) eqCanvas.addEventListener('mousemove', (e) => {
-      const rect = eqCanvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      let found = null;
-      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
-      for (const eq of visible) {
-        if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 28) {
-          found = eq.ticker;
-          break;
-        }
+    function mountEquityCanvas() {
+      const el = document.getElementById('equityAltitudeCanvas');
+      if (!el) return;
+      bindSectorButtons();
+      if (el !== eqCanvas) {
+        eqCanvas = el;
+        eqCtx = eqCanvas.getContext('2d');
+        eqCanvas.addEventListener('mousemove', (e) => {
+          const rect = eqCanvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          let found = null;
+          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          for (const eq of visible) {
+            if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 28) {
+              found = eq.ticker;
+              break;
+            }
+          }
+          eqHoveredTicker = found;
+        });
+        eqCanvas.addEventListener('mouseleave', () => {
+          eqHoveredTicker = null;
+        });
+        eqCanvas.addEventListener('click', (e) => {
+          const rect = eqCanvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const my = e.clientY - rect.top;
+          const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
+          for (const eq of visible) {
+            if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 30) {
+              eqSelectedTicker = eq.ticker;
+              updateEquityInspector();
+              break;
+            }
+          }
+        });
       }
-      eqHoveredTicker = found;
-    });
-
-    if (eqCanvas) eqCanvas.addEventListener('mouseleave', () => {
-      eqHoveredTicker = null;
-    });
-
-    if (eqCanvas) eqCanvas.addEventListener('click', (e) => {
-      const rect = eqCanvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const visible = eqActiveSector === 'ALL' ? equities : equities.filter(eq => eq.sector === eqActiveSector);
-      for (const eq of visible) {
-        if (Math.hypot(mx - eq.screenX, my - eq.screenY) < 30) {
-          eqSelectedTicker = eq.ticker;
-          updateEquityInspector();
-          break;
-        }
+      const all = document.querySelector('[data-sector="ALL"]');
+      if (all && initialEquities.length) all.textContent = 'ALL (' + initialEquities.length + ')';
+      updateEquityInspector();
+      updateEquityScoreboard();
+      if (!eqAnimRunning) {
+        eqAnimRunning = true;
+        eqLastFrame = performance.now();
+        requestAnimationFrame(animateEquityAltitude);
       }
-    });
+    }
+    window.__anchorlineMountStockMovement = mountEquityCanvas;
 
     function animateEquityAltitude(now) {
+      const current = document.getElementById('equityAltitudeCanvas');
+      if (!current) {
+        eqCanvas = null;
+        eqCtx = null;
+        eqAnimRunning = false;
+        return;
+      }
+      if (current !== eqCanvas) {
+        mountEquityCanvas();
+      }
       const dt = Math.min(45, now - eqLastFrame);
       eqLastFrame = now;
       const t = now * 0.001;
 
       const dpr = window.devicePixelRatio || 1;
       const rect = eqCanvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      if (eqCtx && rect.width > 0 && rect.height > 0) {
         if (eqCanvas.width !== Math.round(rect.width * dpr) || eqCanvas.height !== Math.round(rect.height * dpr)) {
           eqCanvas.width = Math.round(rect.width * dpr);
           eqCanvas.height = Math.round(rect.height * dpr);
@@ -317,10 +349,10 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const usableHalfH = h * 0.41;
 
         const light = isLightMode();
-        const bg = light ? '#FFFFFF' : '#000000';
-        const ink = light ? '#000000' : '#FFFFFF';
-        const muted = light ? '#737373' : '#666666';
-        const gridColor = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
+        const bg = light ? '#FFFFFF' : '#090B10';
+        const ink = light ? '#000000' : '#F4F6FB';
+        const muted = light ? '#737373' : '#7B8499';
+        const gridColor = light ? 'rgba(0,0,0,0.08)' : 'rgba(148,163,184,0.10)';
         const upColor = light ? '#059669' : '#34D399';
         const downColor = light ? '#DC2626' : '#F87171';
 
@@ -334,8 +366,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
           waterGrad.addColorStop(0, 'rgba(15, 23, 42, 0.05)');
           waterGrad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
         } else {
-          waterGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
-          waterGrad.addColorStop(1, 'rgba(255, 255, 255, 0.11)');
+          waterGrad.addColorStop(0, 'rgba(99, 102, 241, 0.08)');
+          waterGrad.addColorStop(1, 'rgba(56, 189, 248, 0.16)');
         }
 
         eqCtx.beginPath();
@@ -607,4 +639,9 @@ function isLightMode(){return document.documentElement.classList.contains("light
 
 
 setInterval(updateHoldingsMarqueeInPlace,450);
-if (eqCanvas) requestAnimationFrame(animateEquityAltitude);
+mountEquityCanvas();
+// Also watch for Next.js client-side navigation re-mounting the canvas.
+new MutationObserver(() => {
+  const el = document.getElementById('equityAltitudeCanvas');
+  if (el && el !== eqCanvas) mountEquityCanvas();
+}).observe(document.body, { childList: true, subtree: true });

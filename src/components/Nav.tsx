@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 /** The preview's header navigation: the three main pages, then "All pages" in a pop-up. */
 export const PAGES = [
   { href: "/", label: "Overview" },
+  { href: "/insights", label: "Insights" },
   { href: "/trades", label: "Trades" },
   { href: "/strategy", label: "Strategy" },
   { href: "/sources", label: "News sources" },
@@ -26,7 +27,7 @@ export function PrimaryNav() {
   const active = useActive();
   return (
     <nav className="pilot-nav" aria-label="Main pages">
-      {PAGES.slice(0, 3).map(p => (
+      {PAGES.slice(0, 4).map(p => (
         <Link key={p.href} href={p.href} aria-current={active(p.href) ? "page" : undefined}>{p.label}</Link>
       ))}
     </nav>

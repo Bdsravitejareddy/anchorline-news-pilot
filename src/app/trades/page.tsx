@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, ScoreBar, Delta, Empty, tradeStatusTone } from "../../components/ui";
 import { safe, tradeStats, type Trade, type Decision } from "../../lib/metrics";
 import { getTradesPage, getMinScore, ideaOutcome, ideaCatalyst, parseIdeaLevels } from "../../lib/metrics-pages";
+import { getDashboard, shortText } from "../../lib/insights";
 import { signedMoney, signedPct, price, dayNY, timeNY, ymd, exitLabel, pct } from "../../components/format";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,9 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   const status: Filter = (FILTERS.some(f => f.key === raw) ? raw : "all") as Filter;
   const query = (typeof sp.q === "string" ? sp.q : "").trim().toUpperCase().slice(0, 12);
 
-  const [{ data, error }, minScore] = await Promise.all([safe(getTradesPage), getMinScore()]);
+  const [{ data, error }, minScore, dashRes] = await Promise.all([safe(getTradesPage), getMinScore(), safe(() => getDashboard())]);
+  const openPositions = dashRes.data?.open ?? [];
+  const todayNy = dashRes.data?.clock.today ?? "";
   const trades = data?.trades ?? [];
   const ideas = data?.ideas ?? [];
   const stats = tradeStats(trades);
@@ -79,6 +82,38 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
         <Kpi label="Realised P&L" value={<Delta n={stats.realizedPnl}>{signedMoney(stats.realizedPnl)}</Delta>} tone={stats.realizedPnl > 0 ? "pos" : stats.realizedPnl < 0 ? "neg" : ""} foot="from completed trades" />
       </Kpis>
       </div>
+
+      <Panel flush title="Open & queued positions" sub="Each position is sold by its deadline, at its stop-loss, or at its take-profit — whichever comes first">
+        {openPositions.length ? (
+          <div className="scroll-x">
+            <table className="tbl">
+              <thead>
+                <tr><th>Stock</th><th>Why we bought</th><th className="num">Entry</th><th className="num">P&amp;L now</th><th className="num">Weight</th><th>Sell by</th><th className="num">Stop / target</th></tr>
+              </thead>
+              <tbody>
+                {openPositions.map(r => (
+                  <tr key={r.symbol}>
+                    <td>
+                      {r.tradeId ? <Link href={`/trades/${r.tradeId}`} className="sym">{r.symbol}</Link> : <span className="sym">{r.symbol}</span>}
+                      {r.status === "pending" ? <span className="sub"><Pill tone="warn">pending</Pill></span> : null}
+                    </td>
+                    <td className="ov-why">{r.catalyst ? shortText(r.catalyst, 70) : <span className="muted">—</span>}</td>
+                    <td className="num">{price(r.entry)}<span className="sub">{r.qty ?? "—"} sh</span></td>
+                    <td className="num">
+                      {r.pnl !== null ? <><Delta n={r.pnl}>{signedMoney(r.pnl, true)}</Delta><span className="sub">{signedPct(r.pnlPct)}</span></> : <span className="muted">—</span>}
+                    </td>
+                    <td className="num">{pct(r.weightPct, 1)}</td>
+                    <td>{r.sellBy ? (todayNy && r.sellBy <= todayNy ? <Pill tone="warn">today</Pill> : ymd(r.sellBy)) : "—"}</td>
+                    <td className="num">{price(r.stop)}<span className="sub">{price(r.target)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="ov-pad"><Empty>No open or queued positions right now.</Empty></div>
+        )}
+      </Panel>
 
       <div className="toolbar">
         <nav className="seg" aria-label="Filter trades">

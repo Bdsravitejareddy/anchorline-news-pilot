@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { q } from "../lib/db";
 import { safe } from "../lib/metrics";
-import { buildInsights, getDashboard, nextRuns, shortText, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../lib/insights";
+import { buildInsights, getDashboard, nextRuns, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../lib/insights";
 import EquityChart from "../components/EquityChart";
 import StockMovement from "../components/StockMovement";
 import { Delta, Empty, Insight, Insights, Kpi, Kpis, PageHeader, Panel, Pill, tradeStatusTone } from "../components/ui";
-import { money, pct, price, signedMoney, signedPct, timeIST, timeNY, tone, ymd } from "../components/format";
+import { money, pct, signedMoney, signedPct, timeIST, timeNY, tone, ymd } from "../components/format";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -12,9 +13,32 @@ export const revalidate = 0;
 const nyShortDay = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", weekday: "short", day: "numeric", month: "short" });
 const nyTime = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false });
 const istTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+const reportDayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+type LatestReport = {
+  subject: string;
+  body: string;
+  received_at: string;
+};
+
+async function getLatestReport(): Promise<LatestReport | null> {
+  const rows = await q<{ subject: string | null; body: string | null; received_at: unknown }>(
+    "SELECT subject, body, received_at FROM emails WHERE direction = 'out' AND classification = 'report' ORDER BY received_at DESC LIMIT 1",
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    subject: String(r.subject ?? "Daily Report"),
+    body: String(r.body ?? ""),
+    received_at: r.received_at instanceof Date ? r.received_at.toISOString() : String(r.received_at ?? ""),
+  };
+}
 
 export default async function Overview() {
-  const res = await safe(() => getDashboard());
+  const [res, reportRes] = await Promise.all([
+    safe(() => getDashboard()),
+    safe(() => getLatestReport()),
+  ]);
   const d = res.data;
   if (!d) {
     return (
@@ -27,7 +51,21 @@ export default async function Overview() {
   const insights = buildInsights(d, 5);
   return (
     <>
-      <PageHeader title="Overview" sub={statusSentence(d)} />
+      <PageHeader
+        title="Overview"
+        sub={statusSentence(d)}
+        actions={
+          <div className="ov-head-actions">
+            <Link href="/insights" className="btn sm primary">Insights &amp; 10-Point Summary →</Link>
+            <Link href="/trades" className="btn sm">Open Positions &amp; Trades →</Link>
+          </div>
+        }
+      />
+
+      {/* Opens every day with Today's Report */}
+      <TodaysReport d={d} report={reportRes.data} />
+
+      {/* Live water & floating stock animation */}
       <StockMovement />
 
       <div className="ov-insights">
@@ -44,16 +82,74 @@ export default async function Overview() {
       <KpiRow d={d} />
 
       <div className="cols cols-21 ov-row">
-        <Panel title="Portfolio vs the market" sub={`Value of the $100k account against the same money held in SPY`} action={<Link href="/trades">All trades →</Link>}>
+        <Panel title="Portfolio vs the market" sub="Value of the $100k account against the same money held in SPY" action={<Link href="/insights">Filter by family →</Link>}>
           <EquityChart points={d.series?.points ?? []} baseline={STARTING_CAPITAL} height={290} />
           {d.series?.note && d.series.source !== "snapshots" ? <p className="muted small" style={{ marginTop: 8 }}>{d.series.note}</p> : null}
         </Panel>
         <NextUp d={d} />
       </div>
-
-      <OpenPositions d={d} />
-      <LatestTrades d={d} />
     </>
+  );
+}
+
+function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null }) {
+  const o = d.overview;
+  const s = o?.stats;
+  const todayLabel = reportDayFmt.format(new Date(`${d.clock.today}T12:00:00Z`));
+  const todayPending = d.trades.filter(t => t.status === "pending");
+  const todayOpen = d.open.filter(r => r.status === "open");
+  const todayClosed = d.trades.filter(t => t.status === "closed" && (t.exit_at ?? "").slice(0, 10) === d.clock.today);
+
+  return (
+    <section className="today-report">
+      <div className="tr-head">
+        <div>
+          <div className="tr-kicker">
+            <span className="tr-dot" aria-hidden />
+            TODAY&apos;S REPORT · {todayLabel.toUpperCase()}
+          </div>
+          <h2 className="tr-title">{report ? report.subject : `Anchorline Capital — Daily Briefing (${todayLabel})`}</h2>
+        </div>
+        <div className="tr-meta">
+          {report?.received_at ? <Pill tone="info">Sent {timeIST(report.received_at)}</Pill> : <Pill tone="muted">Scheduled 16:30 IST</Pill>}
+          <Link href="/activity?tab=emails" className="btn sm">Email log →</Link>
+        </div>
+      </div>
+
+      <div className="tr-metrics">
+        <div className="tr-stat">
+          <span className="tr-stat-l">Portfolio Equity</span>
+          <strong className="tr-stat-v">{money(o?.equity)}</strong>
+          <span className="tr-stat-s">{o?.pnl != null ? `${signedMoney(o.pnl)} (${signedPct(o.totalReturnPct)})` : "Syncing"}</span>
+        </div>
+        <div className="tr-stat">
+          <span className="tr-stat-l">Today&apos;s Activity</span>
+          <strong className="tr-stat-v">{todayPending.length} queued · {todayOpen.length} open · {todayClosed.length} closed</strong>
+          <span className="tr-stat-s">{todayPending.length ? `Queued: ${todayPending.map(t => t.symbol).join(", ")}` : "See Trades for full order history"}</span>
+        </div>
+        <div className="tr-stat">
+          <span className="tr-stat-l">Pilot Progress</span>
+          <strong className="tr-stat-v">{s?.closed ?? 0} / {TARGET_TRADES} completed</strong>
+          <span className="tr-stat-s">Day {d.clock.dayNumber ?? "—"} of {d.clock.totalDays} · {d.clock.tradingDaysLeft} trading day{d.clock.tradingDaysLeft === 1 ? "" : "s"} left</span>
+        </div>
+        <div className="tr-stat">
+          <span className="tr-stat-l">Cash / AI Spend</span>
+          <strong className="tr-stat-v">{pct(o?.cashPct, 1)} cash</strong>
+          <span className="tr-stat-s">AI cost to date: {money(o?.aiCostUsd, true)} ({o?.aiCalls ?? 0} calls)</span>
+        </div>
+      </div>
+
+      {report?.body ? (
+        <details className="tr-body-wrap" open>
+          <summary className="tr-summary-toggle">Read full daily report briefing</summary>
+          <pre className="tr-body">{report.body.trim().slice(0, 2200)}{report.body.length > 2200 ? "\n…" : ""}</pre>
+        </details>
+      ) : (
+        <p className="muted small" style={{ margin: "12px 0 0" }}>
+          No daily report email has been sent yet today. The automated morning briefing runs before US market open and will appear here immediately.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -121,92 +217,6 @@ function NextUp({ d }: { d: Dashboard }) {
           <Pill tone={tradeStatusTone(d.lastRun.status)}>{d.lastRun.status}{d.lastRun.dry_run ? " · dry" : ""}</Pill>
         </p>
       ) : null}
-    </Panel>
-  );
-}
-
-function OpenPositions({ d }: { d: Dashboard }) {
-  return (
-    <Panel flush title="Open positions" sub="Each is sold by its deadline, at its stop, or at its target — whichever comes first" action={<Link href="/trades">Trades →</Link>}>
-      {d.open.length ? (
-        <div className="scroll-x">
-          <table className="tbl">
-            <thead>
-              <tr><th>Stock</th><th>Why we bought</th><th className="num">Entry</th><th className="num">P&amp;L now</th><th className="num">Weight</th><th>Sell by</th><th className="num">Stop / target</th></tr>
-            </thead>
-            <tbody>
-              {d.open.map(r => (
-                <tr key={r.symbol}>
-                  <td>
-                    {r.tradeId ? <Link href={`/trades/${r.tradeId}`} className="sym">{r.symbol}</Link> : <span className="sym">{r.symbol}</span>}
-                    {r.status === "pending" ? <span className="sub"><Pill tone="warn">pending</Pill></span> : null}
-                  </td>
-                  <td className="ov-why">{r.catalyst ? shortText(r.catalyst, 70) : <span className="muted">—</span>}</td>
-                  <td className="num">{price(r.entry)}<span className="sub">{r.qty ?? "—"} sh</span></td>
-                  <td className="num">
-                    {r.pnl !== null ? <><Delta n={r.pnl}>{signedMoney(r.pnl, true)}</Delta><span className="sub">{signedPct(r.pnlPct)}</span></> : <span className="muted">—</span>}
-                  </td>
-                  <td className="num">{pct(r.weightPct, 1)}</td>
-                  <td>{r.sellBy ? (r.sellBy <= d.clock.today ? <Pill tone="warn">today</Pill> : ymd(r.sellBy)) : "—"}</td>
-                  <td className="num">{price(r.stop)}<span className="sub">{price(r.target)}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="ov-pad"><Empty>No open positions right now.{d.clock.phase === "before" ? ` Trading starts ${ymd(d.clock.start)}.` : ""}</Empty></div>
-      )}
-    </Panel>
-  );
-}
-
-function LatestTrades({ d }: { d: Dashboard }) {
-  const rows = d.trades.slice(0, 5);
-  const ideas = d.cycle?.ideas ?? [];
-  return (
-    <Panel flush title="Latest trades" action={<Link href={rows.length || !ideas.length ? "/trades" : "/trades?status=ideas"}>See all →</Link>}>
-      {rows.length ? (
-        <div className="scroll-x">
-          <table className="tbl">
-            <thead><tr><th>Stock</th><th>Catalyst</th><th>Status</th><th className="num">Result</th><th className="num">vs SPY</th><th>When</th></tr></thead>
-            <tbody>
-              {rows.map(t => (
-                <tr key={t.id}>
-                  <td><Link href={`/trades/${t.id}`} className="sym">{t.symbol}</Link></td>
-                  <td className="ov-why"><Link href={`/trades/${t.id}`} className="ov-plain">{shortText(t.catalyst, 80)}</Link></td>
-                  <td><Pill tone={tradeStatusTone(t.status)}>{t.status}</Pill></td>
-                  <td className="num">{t.pnl !== null ? <><Delta n={t.pnl}>{signedMoney(t.pnl, true)}</Delta><span className="sub">{signedPct(t.return_pct)}</span></> : <span className="muted">—</span>}</td>
-                  <td className="num">{t.alpha_pct !== null ? <Delta n={t.alpha_pct}>{signedPct(t.alpha_pct)}</Delta> : <span className="muted">—</span>}</td>
-                  <td className="muted small">{timeNY(t.exit_at ?? t.entry_at ?? t.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : ideas.length ? (
-        <>
-          <p className="muted small ov-pad" style={{ paddingBottom: 0 }}>No real trades yet. Latest dry-run ideas (would have bought — no orders placed):</p>
-          <div className="scroll-x">
-            <table className="tbl">
-              <thead><tr><th>Stock</th><th>Catalyst</th><th>Status</th><th className="num">Size</th><th>Sell by</th></tr></thead>
-              <tbody>
-                {ideas.slice(0, 5).map(i => (
-                  <tr key={i.id}>
-                    <td><span className="sym">{i.symbol}</span>{i.company ? <span className="sub">{i.company}</span> : null}</td>
-                    <td className="ov-why">{shortText(i.catalyst, 90)}</td>
-                    <td><Pill tone="info">would have bought</Pill></td>
-                    <td className="num">{money(i.amount)}<span className="sub">{i.qty ?? "—"} sh @ {price(i.price)}</span></td>
-                    <td>{ymd(i.sellBy)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : (
-        <div className="ov-pad"><Empty error={d.tradesError}>No trades yet.</Empty></div>
-      )}
     </Panel>
   );
 }
