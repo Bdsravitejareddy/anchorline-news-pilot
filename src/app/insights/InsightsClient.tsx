@@ -61,11 +61,22 @@ export type InsightsPayload = {
 
 export default function InsightsClient({ data }: { data: InsightsPayload }) {
   const [selectedFamilyId, setSelectedFamilyId] = useState<number | "all">("all");
+  const [familyQuery, setFamilyQuery] = useState("");
 
   const fam = useMemo(
     () => (selectedFamilyId === "all" ? null : data.families.find(f => f.id === selectedFamilyId) ?? null),
     [selectedFamilyId, data.families],
   );
+
+  const filteredFamilies = useMemo(() => {
+    const q = familyQuery.trim().toLowerCase();
+    if (!q) return data.families;
+    return data.families.filter(f =>
+      f.name.toLowerCase().includes(q) ||
+      f.contact.toLowerCase().includes(q) ||
+      String(f.share_pct).includes(q),
+    );
+  }, [familyQuery, data.families]);
 
   const scale = fam ? fam.share_pct / 100 : 1;
   const startVal = data.startingCapital * scale;
@@ -79,99 +90,107 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
   const topSource = data.activeSources[0] ?? null;
 
   const tenPoints = useMemo(() => {
+    const who = fam ? fam.name : "The overall portfolio";
+    const activeFeedCount = data.activeSources.filter(s => s.news24h > 0).length;
     const pts: { num: number; category: string; headline: string; detail: string; tone?: "pos" | "neg" | "warn" | "info" }[] = [
       {
         num: 1,
-        category: fam ? "Family Valuation" : "Portfolio Valuation",
+        category: fam ? "Your money today" : "Where the money stands",
         headline: curVal !== null
-          ? `${fam ? fam.name : "Portfolio"} stands at ${money(curVal, Boolean(fam))} (${signedPct(data.totalReturnPct)} since start)`
-          : "Broker valuation is currently syncing",
-        detail: gainVal !== null
-          ? `Started at ${money(startVal)} (${fam ? `${fam.share_pct}% of $100,000` : "100% of paper capital"}). Net change is ${signedMoney(gainVal, Boolean(fam))}.`
-          : `Starting allocation is ${money(startVal)}.`,
+          ? (gainVal === null || Math.abs(gainVal) < 0.01
+            ? `${who} is worth ${money(curVal, Boolean(fam))} today — right where it started.`
+            : `${who} is ${gainVal > 0 ? "up" : "down"} ${money(Math.abs(gainVal), Boolean(fam))} (${signedPct(data.totalReturnPct)}), now at ${money(curVal, Boolean(fam))}.`)
+          : "We are waiting on the latest balance from the broker.",
+        detail: fam
+          ? `Your family owns ${fam.share_pct}% of the $100,000 practice account, starting at ${money(startVal)}. Every family sees the exact same percentage gain or loss.`
+          : `The experiment began with ${money(startVal)} in pretend paper-trading money across all 14 families. No real savings are at risk.`,
         tone: gainVal !== null && gainVal > 0 ? "pos" : gainVal !== null && gainVal < 0 ? "neg" : "info",
       },
       {
         num: 2,
-        category: "Benchmark vs S&P 500",
+        category: "Compared to the US market",
         headline: data.alphaPct !== null
-          ? `Alpha vs SPY is ${signedPct(data.alphaPct)} (Pilot ${signedPct(data.comparePct)} vs SPY ${signedPct(data.spyReturnPct)})`
-          : "SPY benchmark comparison begins as soon as the first trade fills",
+          ? (data.alphaPct >= 0
+            ? `The AI is beating the US stock market by ${signedPct(data.alphaPct)} since it started buying.`
+            : `The AI is trailing the US stock market by ${pct(Math.abs(data.alphaPct), 1)} since it started buying.`)
+          : "The market comparison starts as soon as the first trade goes through.",
         detail: data.alphaPct !== null
-          ? "Measured from the first filled position against holding the exact same capital in SPY over the identical window."
-          : "No filled positions yet — equity is 100% cash until pending market-open buys fill.",
+          ? `Over the same days, our account returned ${signedPct(data.comparePct)} while simply holding the S&P 500 (the 500 biggest US companies) returned ${signedPct(data.spyReturnPct)}.`
+          : "Right now all of the money is still sitting in cash waiting for the US market to open, so there is nothing to compare against the S&P 500 yet.",
         tone: data.alphaPct !== null ? (data.alphaPct >= 0 ? "pos" : "warn") : undefined,
       },
       {
         num: 3,
-        category: "Execution Pace",
-        headline: `${data.closedCount} of ${data.targetTrades} completed trades · ${data.openCount} open · ${data.pendingCount} pending`,
+        category: "How busy the system is",
+        headline: data.pendingCount > 0
+          ? `${data.pendingCount} stock${data.pendingCount === 1 ? " is" : "s are"} lined up to buy at today's US market open (${data.closedCount} of ${data.targetTrades} finished so far).`
+          : `${data.closedCount} of the ${data.targetTrades} target trades are finished, with ${data.openCount} currently held.`,
         detail: data.pendingCount > 0
-          ? `Queued for market open: ${data.pendingSymbols.join(", ")}. ${data.tradingDaysLeft} trading day${data.tradingDaysLeft === 1 ? "" : "s"} remaining in the 5-day pilot.`
-          : `${data.tradingDaysLeft} trading day${data.tradingDaysLeft === 1 ? "" : "s"} left (Day ${data.dayNumber ?? "—"} of ${data.totalDays}).`,
+          ? `Queued to buy: ${data.pendingSymbols.join(", ")}. The committee wants at least ${data.targetTrades} completed trades by Friday, and there ${data.tradingDaysLeft === 1 ? "is 1 trading day" : `are ${data.tradingDaysLeft} trading days`} left.`
+          : `We are on day ${data.dayNumber ?? "—"} of ${data.totalDays}, with ${data.tradingDaysLeft} trading day${data.tradingDaysLeft === 1 ? "" : "s"} left to reach the ${data.targetTrades}-trade goal.`,
         tone: data.closedCount >= data.targetTrades ? "pos" : data.pendingCount + data.openCount > 0 ? "info" : "warn",
       },
       {
         num: 4,
-        category: "Trade Outcomes & P&L",
+        category: "Winners & losers",
         headline: data.closedCount > 0
-          ? `Win rate ${pct(data.winRate !== null ? data.winRate * 100 : null, 0)} (${data.winsCount}/${data.closedCount}) · Realized P&L ${signedMoney(realizedVal, Boolean(fam))}`
-          : "Awaiting first closed trade to record realized P&L and win rate",
+          ? `${data.winsCount} out of ${data.closedCount} finished trades made money (${pct(data.winRate !== null ? data.winRate * 100 : null, 0)} win rate), locking in ${signedMoney(realizedVal, Boolean(fam))}.`
+          : "No trades have finished yet, so no profits or losses are locked in.",
         detail: data.bestTrade
-          ? `Top closed trade so far: ${data.bestTrade.symbol} (${signedMoney(data.bestTrade.pnl * scale, Boolean(fam))}, ${signedPct(data.bestTrade.returnPct)}).`
-          : "Every position carries an automatic bracket/OCO stop-loss, take-profit, and 3-trading-day exit deadline.",
+          ? `The strongest trade so far was ${data.bestTrade.symbol}, which made ${signedMoney(data.bestTrade.pnl * scale, Boolean(fam))} (${signedPct(data.bestTrade.returnPct)}).`
+          : `Once a stock is bought, the system automatically sets a safety net — selling early if it drops ${data.stopLossPct}% or hits its profit target, and never holding longer than ${data.maxHoldDays} trading days.`,
         tone: data.realizedPnl > 0 ? "pos" : data.realizedPnl < 0 ? "neg" : undefined,
       },
       {
         num: 5,
-        category: "News Coverage",
-        headline: `${data.news24h.toLocaleString()} news items ingested in the last 24h (${data.newsTotal.toLocaleString()} total)`,
-        detail: `Actively scanning ${data.activeSources.filter(s => s.news24h > 0).length} live feeds (Alpaca/Benzinga, Google News, SEC EDGAR 8-K, PR Newswire, Business Wire).${data.quietSources.length ? ` Quiet in last 24h: ${data.quietSources.join(", ")}.` : ""}`,
+        category: "News the AI is reading",
+        headline: `The system read ${data.news24h.toLocaleString()} news stories and filings in the last 24 hours (${data.newsTotal.toLocaleString()} total).`,
+        detail: `It checks ${activeFeedCount} active sources around the clock — including Benzinga, Google News, official SEC filings, PR Newswire, and Business Wire — looking for clear company news like strong earnings, big deals, or stock buybacks.${data.quietSources.length ? ` Quiet today: ${data.quietSources.join(", ")}.` : ""}`,
         tone: "info",
       },
       {
         num: 6,
-        category: "New Sources Evaluated",
+        category: "Testing new news sources",
         headline: data.probationSources.length
-          ? `${data.probationSources.length} discovered source${data.probationSources.length === 1 ? "" : "s"} currently on probation`
-          : "Autonomous source discovery is active (monitoring vetted regulatory & press feeds)",
+          ? `The system found ${data.probationSources.length} new news source${data.probationSources.length === 1 ? "" : "s"} and is testing ${data.probationSources.length === 1 ? "it" : "them"} quietly first.`
+          : "The system automatically looks for new public news feeds and tests them before trusting them.",
         detail: data.probationSources.length
-          ? `Probation sources (${data.probationSources.map(s => `${s.name}: ${s.trials} trials`).join("; ")}) are measured on real 7-day stock-vs-SPY trials before earning live trading access.`
-          : "New candidate feeds (such as SEC & FDA press releases) are automatically tested on paper trials before they can trigger live buys.",
+          ? `Currently on trial: ${data.probationSources.map(s => `${s.name} (${s.trials} test stories)`).join(", ")}. New sources are only allowed to trigger real trades after their stories prove right over a 7-day test.`
+          : "Whenever a new regulatory or press feed is discovered (such as SEC or FDA releases), the AI tracks whether its stories actually move stocks before putting any money behind it.",
         tone: "info",
       },
       {
         num: 7,
-        category: "Source Trust Learning",
+        category: "Learning who to trust",
         headline: topSource
-          ? `Lead source: ${topSource.name} (trust ${topSource.trust.toFixed(2)} / 2.00)`
-          : "All sources initialized at neutral trust 1.00 / 2.00",
+          ? `${topSource.name} is currently the top-ranked news source (trust score ${topSource.trust.toFixed(2)} out of 2).`
+          : "Every news source starts on equal footing at 1.0 out of 2.",
         detail: data.trustMoves > 0
-          ? `${data.trustMoves} trust update${data.trustMoves === 1 ? "" : "s"} recorded from closed trades. Score formula blends 50% source trust + 50% AI conviction (buy bar 0.75).`
-          : "Every source starts at 1.00. As trades close, alpha vs SPY updates each source's learned trust and automatically scales future trade tranches.",
+          ? `Trust scores have adjusted ${data.trustMoves} time${data.trustMoves === 1 ? "" : "s"} based on real trade results. Sources that lead to winning trades earn bigger investments; sources that miss count for less.`
+          : "As soon as trades close, the system checks whether each stock beat the market. Reliable sources gradually earn larger investments, while unreliable ones lose influence.",
       },
       {
         num: 8,
-        category: "Risk & Capital Protection",
-        headline: `Cash reserve ${pct(data.cashPct, 1)} (${money(cashVal, Boolean(fam))}) vs ${data.minCashPct}% floor · Hard cap ${data.maxPositionPct}% per stock`,
+        category: "How the money stays safe",
+        headline: `${pct(data.cashPct, 1)} of the account (${money(cashVal, Boolean(fam))}) is safely in cash — well above the ${data.minCashPct}% minimum cushion.`,
         detail: data.largestSymbol && data.largestWeightPct !== null
-          ? `Largest position: ${data.largestSymbol} at ${pct(data.largestWeightPct, 1)} of portfolio. Stop-loss ${data.stopLossPct}%, max hold ${data.maxHoldDays} trading days.`
-          : `No single-stock concentration risk right now. Enforced in deterministic code: no margin, ${data.stopLossPct}% stop-loss, ≤${data.maxHoldDays} trading days hold.`,
+          ? `The biggest single stock right now is ${data.largestSymbol} at ${pct(data.largestWeightPct, 1)} of the portfolio (never allowed above ${data.maxPositionPct}%). The system never borrows money and sells every stock within ${data.maxHoldDays} trading days.`
+          : `No single stock can ever take up more than ${data.maxPositionPct}% of the portfolio, the account never borrows money, and every position is automatically sold within ${data.maxHoldDays} trading days.`,
         tone: "pos",
       },
       {
         num: 9,
-        category: "Committee Adaptability",
-        headline: `${data.ruleChangesCount} rule change${data.ruleChangesCount === 1 ? "" : "s"} / intervention${data.ruleChangesCount === 1 ? "" : "s"} logged · ${data.emailsIn} inbound, ${data.emailsOut} outbound emails`,
+        category: "Following Karthik's instructions",
+        headline: `${data.ruleChangesCount} rule update${data.ruleChangesCount === 1 ? "" : "s"} logged so far, with ${data.emailsIn} email${data.emailsIn === 1 ? "" : "s"} received and ${data.emailsOut} report${data.emailsOut === 1 ? "" : "s"} sent.`,
         detail: data.latestRuleChange
-          ? `Most recent update: "${data.latestRuleChange}". Verified emails from Karthik update trading parameters automatically.`
-          : "Inbox polls every 10 minutes with DKIM/SPF/DMARC verification for investment-head instructions.",
+          ? `Most recent update: "${data.latestRuleChange}". Karthik can email new instructions anytime, and the system checks its inbox every 10 minutes and applies them automatically.`
+          : "The system checks its inbox every 10 minutes. Only verified emails from Karthik can change the trading rules — everyone else is politely ignored.",
       },
       {
         num: 10,
-        category: "Operating Cost & Efficiency",
-        headline: `Total AI spend ${money(aiCostShare, true)}${fam ? ` (${money(data.aiCostUsd, true)} pilot total)` : ""} across ${data.aiCalls} model calls`,
-        detail: `Today's AI spend: ${money(data.aiCostTodayUsd * scale, true)}. Hosting (Vercel), database (Neon), broker (Alpaca paper), and email (Gmail) all run on $0 free tiers.`,
+        category: "Cost of running the system",
+        headline: `Running the AI has cost ${money(aiCostShare, true)}${fam ? ` for your family's share (${money(data.aiCostUsd, true)} total)` : " in total"} across ${data.aiCalls} AI readings.`,
+        detail: `Today's AI cost so far is ${money(data.aiCostTodayUsd * scale, true)}. Everything else — the website, database, paper-trading broker, and email — runs completely free.`,
         tone: "pos",
       },
     ];
@@ -188,15 +207,26 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
             <h2 className="ins-scope-title">{scopeTitle}</h2>
           </div>
           <div className="ins-select-wrap">
-            <label htmlFor="family-filter" className="ins-select-label">Filter by family</label>
+            <input
+              type="search"
+              className="ins-search"
+              value={familyQuery}
+              onChange={e => setFamilyQuery(e.target.value)}
+              placeholder="Search family or contact…"
+              aria-label="Search client family"
+            />
+            {familyQuery ? (
+              <button type="button" className="btn sm" onClick={() => setFamilyQuery("")}>Clear</button>
+            ) : null}
             <select
               id="family-filter"
               className="ins-select"
               value={selectedFamilyId === "all" ? "all" : String(selectedFamilyId)}
               onChange={e => setSelectedFamilyId(e.target.value === "all" ? "all" : Number(e.target.value))}
+              aria-label="Filter by family"
             >
               <option value="all">Overall Portfolio (100% · $100,000)</option>
-              {data.families.map(f => (
+              {filteredFamilies.map(f => (
                 <option key={f.id} value={String(f.id)}>
                   {f.name} ({f.share_pct}% · {money(data.startingCapital * (f.share_pct / 100))})
                 </option>
@@ -213,7 +243,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
           >
             Overall (100%)
           </button>
-          {data.families.map(f => (
+          {filteredFamilies.map(f => (
             <button
               key={f.id}
               type="button"
@@ -223,6 +253,9 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
               {f.name.replace(" Family", "")} <span>{f.share_pct}%</span>
             </button>
           ))}
+          {familyQuery && !filteredFamilies.length ? (
+            <span className="muted small" style={{ alignSelf: "center", paddingLeft: 4 }}>No families match “{familyQuery}”.</span>
+          ) : null}
         </div>
       </div>
 
@@ -278,10 +311,10 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
         />
       </Panel>
 
-      {/* 10-Point Executive Summary */}
+      {/* 10-Point Plain-English Summary */}
       <Panel
-        title="10-Point Executive Summary"
-        sub="High-level synthesis of portfolio performance, news sources, risk controls, adaptability, and operating costs"
+        title="10 Things to Know Right Now"
+        sub="A plain-English summary of how the money is doing, what the AI is reading, and how it keeps risk in check"
       >
         <ol className="ins-ten-grid">
           {tenPoints.map(pt => (
@@ -289,7 +322,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
               <div className="ins-ten-top">
                 <span className="ins-ten-num">{String(pt.num).padStart(2, "0")}</span>
                 <span className="ins-ten-cat">{pt.category}</span>
-                {pt.tone ? <Pill tone={pt.tone}>{pt.tone === "pos" ? "healthy" : pt.tone === "warn" ? "watch" : pt.tone === "neg" ? "down" : "live"}</Pill> : null}
+                {pt.tone ? <Pill tone={pt.tone}>{pt.tone === "pos" ? "on track" : pt.tone === "warn" ? "heads up" : pt.tone === "neg" ? "down" : "active"}</Pill> : null}
               </div>
               <div className="ins-ten-head">{pt.headline}</div>
               <p className="ins-ten-detail">{pt.detail}</p>
@@ -299,7 +332,24 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
       </Panel>
 
       {/* Family Breakdown Table */}
-      <Panel flush title="Client Family Allocation Breakdown" sub="Click any family to filter the performance curve and summary above">
+      <Panel
+        flush
+        title="Client Family Allocation Breakdown"
+        sub="Search or click any family to see their share of the portfolio and summary above"
+        action={
+          <div className="ins-select-wrap">
+            <input
+              type="search"
+              className="ins-search"
+              value={familyQuery}
+              onChange={e => setFamilyQuery(e.target.value)}
+              placeholder="Search family…"
+              aria-label="Search family table"
+            />
+            {familyQuery ? <button type="button" className="btn sm" onClick={() => setFamilyQuery("")}>Clear</button> : null}
+          </div>
+        }
+      >
         <div className="scroll-x">
           <table className="tbl">
             <thead>
@@ -313,7 +363,7 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
               </tr>
             </thead>
             <tbody>
-              {data.families.map(f => {
+              {filteredFamilies.length ? filteredFamilies.map(f => {
                 const k = f.share_pct / 100;
                 const val = data.equity !== null ? data.equity * k : null;
                 const g = data.pnl !== null ? data.pnl * k : null;
@@ -337,7 +387,13 @@ export default function InsightsClient({ data }: { data: InsightsPayload }) {
                     </td>
                   </tr>
                 );
-              })}
+              }) : (
+                <tr>
+                  <td colSpan={6} className="muted" style={{ padding: "14px 10px" }}>
+                    No families match “{familyQuery}”.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

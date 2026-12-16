@@ -945,8 +945,17 @@ html.light-polarity .panel, html.light-polarity .kpi, html.light-polarity .today
   margin: 0;
   font: 400 clamp(20px, 2.4vw, 28px)/1.1 "Instrument Serif", Georgia, serif;
 }
-.ins-select-wrap { display: flex; align-items: center; gap: 8px; }
+.ins-select-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ins-select-label { font: 500 11px/1 var(--mono); color: var(--text-secondary); }
+.ins-search {
+  padding: 6px 10px;
+  font: 12px var(--mono);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  border: 1px solid var(--border-mid);
+  min-width: 190px;
+}
+.ins-search:focus { outline: none; border-color: var(--border-strong); }
 .ins-select {
   padding: 6px 10px;
   font: 12px var(--mono);
