@@ -12,6 +12,11 @@ function isLightMode(){return document.documentElement.classList.contains("light
     function initHoldingsMarquee() {
       const track = document.getElementById('macro-marquee-track');
       if (!track) return;
+      if (!equities.length) {
+        // Nothing recommended yet today: say so, instead of an empty bar.
+        track.innerHTML = '<span class="inline-flex items-center gap-2 px-6 text-mut">No stocks recommended yet today · recommendations appear after each trading run (the first run starts at 08:00 New York time)</span>';
+        return;
+      }
       const segment = equities.map((eq, index) => `
         <span class="inline-flex items-center gap-2 px-6 border-r border-hair">
           <span class="text-mut">${eq.ticker} · ${eq.sector}</span>
