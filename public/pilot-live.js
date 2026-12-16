@@ -63,8 +63,10 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const data = await res.json();
         next = (data.holdings || []).map(h => ({
           ticker: h.ticker,
-          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today' }[h.status] || h.status,
+          name: { 'HELD': 'Held by the pilot', 'BUY PENDING': 'Buy pending', 'SOLD TODAY': 'Bought and sold today', 'RECOMMENDED': 'Recommended today, not yet bought' }[h.status] || h.status,
           sector: h.status,
+          // Not invested yet: stays on the waterline at 0% (no drift, no market moves).
+          uninvested: h.status === 'RECOMMENDED' || h.status === 'BUY PENDING',
           basePrice: h.basePrice,
           pct: h.pct
         }));
@@ -200,6 +202,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
         return;
       }
       equities.forEach(eq => {
+        if (eq.uninvested) return;
         const prev = eq.pct;
         if (type === 'BULL') {
           eq.pct = Math.min(7.8, eq.pct + 2.2 + Math.random() * 2.8);
@@ -240,6 +243,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
     setInterval(() => {
       if (eqPaused) return;
       equities.forEach(eq => {
+        if (eq.uninvested) return;
         const prev = eq.pct;
         const drift = (Math.random() - 0.5) * 0.72;
         eq.pct = Math.max(-7.8, Math.min(7.8, Number((eq.pct + drift).toFixed(2))));

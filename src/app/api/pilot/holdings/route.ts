@@ -7,10 +7,10 @@ import { nyDate } from "@/lib/config";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-type Status = "HELD" | "BUY PENDING" | "SOLD TODAY";
+type Status = "HELD" | "BUY PENDING" | "SOLD TODAY" | "RECOMMENDED";
 
 /**
- * The stocks the pilot recommended today (bought, pending, or already sold today), for the landing page's
+ * The stocks the pilot recommended today (bought, pending, sold today, or recommended and not yet bought), for the landing page's
  * floating-stock animation. Held stocks carry their real average entry price and unrealised change; pending buys
  * use the latest trade price; sold stocks their final return. Read-only: symbol, price and change only.
  */
@@ -19,7 +19,10 @@ export async function GET() {
   const trades = await q<{ symbol: string; status: string; entry_price: number | null; return_pct: number | null }>(
     `SELECT symbol, status, entry_price, return_pct FROM trades
       WHERE status <> 'cancelled' AND COALESCE(entry_at, created_at) >= $1 ORDER BY id`, [since]);
-  const openSymbols = [...new Set(trades.filter(t => t.status !== "closed").map(t => t.symbol))];
+  // Recommendations: every stock the analysis accepted today, whether or not an order exists yet.
+  const recs = await q<{ symbol: string }>(
+    "SELECT DISTINCT symbol FROM decisions WHERE action = 'buy' AND created_at >= $1 ORDER BY symbol", [since]);
+  const openSymbols = [...new Set([...trades.filter(t => t.status !== "closed").map(t => t.symbol), ...recs.map(r => r.symbol)])];
   const [positions, snaps] = await Promise.all([
     alpaca.positions().catch(() => []),
     openSymbols.length ? alpaca.snapshots(openSymbols).catch(() => ({})) : Promise.resolve({}),
@@ -47,6 +50,14 @@ export async function GET() {
     const last = snapBy[t.symbol];
     const px = last?.latestTrade?.p ?? last?.dailyBar?.c;
     if (px && px > 0) holdings.push({ ticker: t.symbol, status: t.status === "open" ? "HELD" : "BUY PENDING", basePrice: px, pct: 0 });
+  }
+  // Recommended today but not yet bought: sits on the waterline (0%) until an order fills.
+  for (const r of recs) {
+    if (seen.has(r.symbol)) continue;
+    seen.add(r.symbol);
+    const last = snapBy[r.symbol];
+    const px = last?.latestTrade?.p ?? last?.dailyBar?.c;
+    if (px && px > 0) holdings.push({ ticker: r.symbol, status: "RECOMMENDED", basePrice: px, pct: 0 });
   }
   return NextResponse.json({ holdings, asOf: new Date().toISOString() }, { headers: { "Cache-Control": "no-store" } });
 }

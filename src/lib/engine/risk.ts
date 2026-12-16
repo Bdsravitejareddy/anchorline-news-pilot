@@ -189,6 +189,13 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
       action: "skip", reason: candReason(r.candidate), skipReason: r.why, sourceKey: r.sourceKey ?? null, newsIds: r.candidate.news_ids.filter(id => analysis.batch.has(id)),
     });
   }
+  // Record the recommendations too (action 'buy'), so the day's picks show on the site even before the order fills.
+  for (const a of accepted) {
+    await recordDecision({
+      runId: run.id, symbol: a.symbol, conviction: a.conviction, sourceTrust: a.sourceTrust, score: a.score,
+      action: "buy", reason: candReason(a), skipReason: null, sourceKey: a.sourceKey ?? null, newsIds: a.news_ids.filter(id => analysis.batch.has(id)),
+    });
+  }
   run.note(`risk: ${accepted.length} accepted, ${rejected.length} rejected`, rejected.map(r => `${r.symbol}: ${r.why}`));
   return { accepted, rejected };
 }
