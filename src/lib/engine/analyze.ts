@@ -33,7 +33,7 @@ export type Analysis = {
 };
 
 const MAX_ITEMS = 240;            // unanalysed items read per run (was 80)
-const BATCH_SIZE = 60;            // items per Gemini call; calls run in parallel, one per API key
+const BATCH_SIZE = 40;            // items per Gemini call (60 timed out at 100s); calls run in parallel, one per API key
 const SUMMARY_CHARS = 280;
 const SEC8K_SUMMARY_CHARS = 1700; // 8-K item list + opening of the press release (see sec8kText.ts)
 const PER_SOURCE_CAP = 80;
@@ -200,10 +200,19 @@ Propose at most ${Math.max(params.maxNewTradesPerRun + 2, 3)} candidates, best f
     const left = deadline - Date.now();
     if (left < MIN_BATCH_TIME_MS) return { ok: false, deferred: true }; // out of time: next run reads it
     try {
-      const raw = await askJson<Raw>({
+      const call = () => askJson<Raw>({
         purpose: "analysis", runId: run.id, system: SYSTEM, prompt: promptFor(chunk), temperature: 0.2,
-        timeoutMs: Math.min(BATCH_TIMEOUT_MS, left),
+        timeoutMs: Math.min(BATCH_TIMEOUT_MS, deadline - Date.now()),
       });
+      let raw: Raw;
+      try {
+        raw = await call();
+      } catch (e) {
+        // A slow answer gets one more try if there is still time for it; any other error is passed on.
+        const again = deadline - Date.now();
+        if (!/timed out/i.test(String((e as Error)?.message || e)) || again < MIN_BATCH_TIME_MS) throw e;
+        raw = await call();
+      }
       // Only mark as analysed once the model actually saw them (a failed call leaves them for the next run).
       // (A preview leaves them unanalysed so the real run still sees them.)
       if (!opts.preview) await q("UPDATE news_items SET analyzed = true WHERE id = ANY($1::int[])", [chunk.map(n => n.id)]);

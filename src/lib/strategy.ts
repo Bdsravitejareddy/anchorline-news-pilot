@@ -116,7 +116,15 @@ export async function getStrategyData(): Promise<StrategyData> {
     const rows = await safe("decisions", q(
       `SELECT id, symbol, action, skip_reason, score, conviction, source_trust, source_key, learned_trust, manual_weight, reason, news_ids
        FROM decisions WHERE run_id = $1 ORDER BY id`, [runId]), [] as Record<string, any>[]);
-    const ids = [...new Set(rows.flatMap(r => (r.news_ids || []) as number[]))];
+    // An accepted buy is written once when it passes the risk checks and again when its order is placed: show it once.
+    const boughtSeen = new Set<string>();
+    const unique = rows.filter(r => {
+      if (r.action !== "buy") return true;
+      if (boughtSeen.has(r.symbol)) return false;
+      boughtSeen.add(r.symbol);
+      return true;
+    });
+    const ids = [...new Set(unique.flatMap(r => (r.news_ids || []) as number[]))];
     const news = ids.length
       ? await safe("news", q<CitedNews>("SELECT id, url, headline, source_key, published_at FROM news_items WHERE id = ANY($1::int[])", [ids]), [] as CitedNews[])
       : [];
