@@ -24,7 +24,8 @@ export type RuleParams = {
   maxAtrPct: number;           // a stock whose average daily range is wider than this would trigger the stop on noise
   minSourceWinRate: number;    // a source with 4+ closed trades and a lower win rate is ignored
   // Position size grows with source trust (0..2, every source starts at 1): stake = baseStakeUsd x 10^((trust - 1) / stakeTenfoldPerTrust).
-  baseStakeUsd: number;        // $ per trade from a source at trust 1.0 (no track record yet)
+  sharesPerTrade: number;      // whole shares bought per recommended stock (1 = one unit, whatever the source trust)
+  baseStakeUsd: number;        // $ per trade from a source at trust 1.0 (no longer used for sizing; kept for the record)
   stakeTenfoldPerTrust: number; // trust gain that multiplies the stake by 10 (0.5: trust 1.5 -> 10x, 2.0 -> 100x, capped by maxPositionPct)
 };
 
@@ -34,7 +35,7 @@ export const RULE_BOUNDS: Record<string, [number, number]> = {
   maxPositionPct: [1, 10], targetPositionPct: [0.5, 10], // committee cap: no stock above 10% (enforced again in effectiveParams)
   minCashPct: [0, 90], maxOpenPositions: [1, 30],
   maxHoldTradingDays: [0, 3], stopLossPct: [0.5, 25], takeProfitPct: [0.5, 50], minScore: [0, 1], trustWeight: [0, 1], maxNewTradesPerRun: [0, 20], minPrice: [0, 1000],
-  baseStakeUsd: [10, 10_000], stakeTenfoldPerTrust: [0.1, 2],
+  sharesPerTrade: [1, 100], baseStakeUsd: [10, 10_000], stakeTenfoldPerTrust: [0.1, 2],
 };
 
 export async function getRules(): Promise<Rules> {

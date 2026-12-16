@@ -2,7 +2,7 @@
 
 Ran the real cron handlers, engine, risk checks, inbox and report code against a fake broker, fake news, a scripted AI and injected failures. Nothing touched the live Alpaca account, Neon database or Gmail.
 
-**42 of 42 checks passed.**
+**41 of 41 checks passed.**
 
 | | Check | Detail |
 |---|---|---|
@@ -14,7 +14,7 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | Scheduler at 13:40 NY runs midday_report | ran midday_report |
 | ✅ | Scheduler at 16:10 NY runs eod_report | ran eod_report |
 | ✅ | Scheduler at 16:20 NY runs inbox | ran inbox |
-| ✅ | Midday update and end-of-day report each sent once, listing the day's buys with their news | Anchorline midday update, Mon, Jan 11: 3 bought, 0 sold, equity $100,002.00 (+0.00% today) / Anchorline end-of-day report, Mon, Jan 11: 3 bought, 0 sold, equity |
+| ✅ | Midday update and end-of-day report each sent once, listing the day's buys with their news | Anchorline midday update, Mon, Jan 11: 3 bought, 0 sold, equity $100,001.87 (+0.00% today) / Anchorline end-of-day report, Mon, Jan 11: 3 bought, 0 sold, equity |
 | ✅ | Authenticated rule-change email is applied (cap → 5%) | maxPositionPct=5; reply: Re: New cap: 5% per stock |
 | ✅ | Spoofed email (fails DKIM/SPF/DMARC) changes nothing | {"handled":true,"markSeen":true} |
 | ✅ | Unknown sender cannot change rules | {"classification":"unauthorized","action_taken":"unauthorized: sender someone@example.org is not on the authorized list; no rule change; polite reply sent"} |
@@ -37,16 +37,15 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 | ✅ | A late second call for a slot that already ran is skipped | {"skipped":"afternoon already ran today (since 12:00 New York)"} |
 | ✅ | Pilot end: no open positions left | db open: none; broker: none |
 | ✅ | Every trade's written reason links to its news | 5 trades |
-| ✅ | No position above 10% of the $100k book | largest ≈ 0.54% |
-| ✅ | Cash never went negative | final cash $100008.58 |
+| ✅ | No position above 10% of the $100k book | largest ≈ 0.07% |
+| ✅ | Cash never went negative | final cash $100005.70 |
 | ✅ | Blocked news feed (PR Newswire 403) is logged once and counted, not spammed | A news source could not be read ×45 in 1 row(s), alerted=true |
-| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] A run was cut off before it finished / [Anchorline alert] AI usage limit reached |
+| ✅ | Operator alert emails were sent for critical problems | [Anchorline alert] A news source could not be read / [Anchorline alert] AI usage limit reached / [Anchorline alert] A run was cut off before it finished |
 | ✅ | A daily report went out every morning | 5/5 |
 | ✅ | A hung AI call is cut off by its time limit instead of stalling the run | Gemini call timed out after 2s |
 | ✅ | Stake ladder: $100 at trust 1.0, $1,000 at 1.5, $10 at 0.5 | 10 / 100 / 1000 / 10000 |
 | ✅ | Trust starts at 1, rises after a win, falls after a loss, and stays within 0–2 | one win → 1.25, one loss → 0.75, 30 wins → 1.98, 30 losses → 0.02 |
-| ✅ | Buys from sources with no track record use the $100 starting stake (whole shares, at most 3x) | NOVA $51, HLTH $73, ORBT $82, WAVE $61 |
-| ✅ | A source that keeps being right gets bigger positions | LATE $536 (trust 1.37) |
+| ✅ | Every buy is one share, whatever the source's trust (no track record or proven) | NOVA 1 sh (trust 1.00), HLTH 1 sh (trust 1.00), ORBT 1 sh (trust 1.00), WAVE 1 sh (trust 1.00), LATE 1 sh (trust 1.37) |
 | ✅ | No calls escaped to the real internet |  |
 
 ## Trades
@@ -55,11 +54,11 @@ Ran the real cron handlers, engine, risk checks, inbox and report code against a
 |---|---|---|---|---|---|
 | NOVA | 1 | 51 | closed | take_profit | 4.08 |
 | HLTH | 1 | 73 | closed | deadline | 1.38 |
-| ORBT | 2 | 41 | closed | stop_loss | -3.44 |
+| ORBT | 1 | 41 | closed | stop_loss | -1.72 |
 | WAVE | 1 | 61 | closed | deadline | 1.73 |
-| LATE | 21 | 25.5 | closed | pilot_end | 4.83 |
+| LATE | 1 | 25.5 | closed | pilot_end | 0.23 |
 
-Total realised P&L: $8.58; final simulated cash $100008.58.
+Total realised P&L: $5.70; final simulated cash $100005.70.
 
 ## Problems the system logged (as the operator sees them on /health)
 

@@ -74,7 +74,7 @@ export function howItWorks(p: Pick<RuleParams, "maxPositionPct" | "minCashPct" |
   return [
     "We read company news as it arrives and only act on specific, recent events: an analyst upgrade, a contract win, earnings, or a regulatory filing.",
     "An AI model judges each event and gives a confidence score. We buy only when the news itself is convincing, and a source that has led us wrong needs stronger news.",
-    `How much we buy depends on how far we trust the source: a source with no track record gets a small $${p.baseStakeUsd} position, and the stake grows tenfold for each step of proven accuracy, never above ${p.maxPositionPct}% of the portfolio per stock. We always keep at least ${p.minCashPct}% in cash.`,
+    `We buy one share of each recommended stock, never more than ${p.maxPositionPct}% of the portfolio in one stock. We always keep at least ${p.minCashPct}% in cash.`,
     `Right after a buy we set a stop-loss ${p.stopLossPct}% below the price and a take-profit ${p.takeProfitPct}% above it. A loss is capped and a gain is locked in.`,
     `Every trade is sold within ${days}. If neither level is hit, we sell on the deadline at whatever the price is.`,
     "When a trade closes, we compare its return with the S&P 500 (SPY) and adjust how much we trust that news source next time.",

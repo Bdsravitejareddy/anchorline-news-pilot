@@ -15,7 +15,7 @@ export function blendedScore(conviction: number, trust: number, trustWeight: num
 /** Defaults mirror the seeded rules row; used if a key is ever missing from rules.params. */
 export const DEFAULT_PARAMS: RuleParams = {
   maxPositionPct: 10, targetPositionPct: 7, minCashPct: 10, maxOpenPositions: 30,
-  maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.75, trustWeight: 0.5,
+  maxHoldTradingDays: 3, stopLossPct: 4, takeProfitPct: 8, minScore: 0.75, trustWeight: 0.5, sharesPerTrade: 1,
   maxNewTradesPerRun: 20, allowShort: false, minPrice: 5, blockedSymbols: [], blockedSectors: [],
   tradingPaused: false,
   dailyLossPct: 2, maxDrawdownPct: 8, cooldownDays: 7, minAdvUsd: 5_000_000, maxAtrPct: 5, minSourceWinRate: 0.25,
@@ -110,17 +110,16 @@ export function stakeFor(trust: number, p: Pick<RuleParams, "baseStakeUsd" | "st
 
 /**
  * Position sizing (pure). Returns a whole-share qty (0 = no trade, with `why`).
- * - stake = stakeFor(source trust): small until a source has proved itself, larger as it keeps being right
+ * - qty = sharesPerTrade (one unit per recommended stock by default), whatever the source trust
  * - hard cap = maxPositionPct - 1% headroom; budget = cash - minCash - pending buys - already committed this run (no margin, ever)
  * - price padded by 2% because market orders queued pre-open can gap up
- * - orders are whole shares (the stop-loss / take-profit orders need them): if the stake buys less than one share,
- *   one share is bought as long as it costs at most 3x the stake and fits the cap and the cash.
  */
 export function sizePosition(a: {
   equity: number; cash: number; pendingBuyValue: number; committedThisRun: number; price: number; trust: number; params: RuleParams;
 }): { qty: number; stake: number; capValue: number; budget: number; why?: string } {
   const p = a.params;
-  const stake = stakeFor(a.trust, p);
+  const qty = Math.max(1, Math.round(p.sharesPerTrade));
+  const stake = qty * a.price;
   const capValue = Math.max(0, a.equity * (p.maxPositionPct - 1) / 100);
   const budget = a.cash - a.equity * (p.minCashPct / 100) - a.pendingBuyValue - a.committedThisRun;
   const limit = Math.min(capValue, budget);
@@ -128,13 +127,10 @@ export function sizePosition(a: {
   const base = { stake, capValue, budget };
   if (!(padded > 0)) return { qty: 0, ...base, why: "no price available" };
   if (limit <= 0) return { qty: 0, ...base, why: `insufficient free cash (budget $${budget.toFixed(0)})` };
-  const qty = Math.floor(Math.min(stake, limit) / padded);
-  if (qty >= 1) return { qty, ...base };
-  if (padded > limit) return { qty: 0, ...base, why: `one share ($${a.price.toFixed(2)}) is more than the ${p.maxPositionPct}% cap or the free cash allows` };
-  if (a.price > 3 * stake) {
-    return { qty: 0, ...base, why: `one share ($${a.price.toFixed(2)}) is more than 3x the $${stake.toFixed(0)} stake this source has earned (trust ${a.trust.toFixed(2)})` };
+  if (qty * padded > limit) {
+    return { qty: 0, ...base, why: `${qty} share${qty === 1 ? "" : "s"} ($${(qty * a.price).toFixed(2)}) would exceed the ${p.maxPositionPct}% cap or the free cash` };
   }
-  return { qty: 1, ...base };
+  return { qty, ...base };
 }
 
 /** Lower-case words of an asset name with corporate boilerplate removed (for "is this news about the company" checks). */

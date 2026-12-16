@@ -135,7 +135,7 @@ function Body({ d, admin, live }: { d: StrategyData; admin: boolean; live: boole
           <dl className="dl sx-dl">
             <dt>Trading</dt><dd>{p.tradingPaused ? <Pill tone="warn">Paused</Pill> : <Pill tone="pos">Active</Pill>} {live ? "live paper orders" : `dry run until ${env.pilotStart()}`}</dd>
             <dt>Buy bar</dt><dd>at least {p.minScore} (trust {Math.round(p.trustWeight * 100)}% + conviction {Math.round((1 - p.trustWeight) * 100)}%)</dd>
-            <dt>Stake / max size</dt><dd>${p.baseStakeUsd} at trust 1.0, ×10 per +{p.stakeTenfoldPerTrust} trust / {pct(p.maxPositionPct, 1)} of equity</dd>
+            <dt>Shares per trade / max size</dt><dd>{p.sharesPerTrade} share{p.sharesPerTrade === 1 ? "" : "s"} per recommended stock / {pct(p.maxPositionPct, 1)} of equity</dd>
             <dt>Cash floor</dt><dd>{pct(p.minCashPct, 0)}</dd>
             <dt>New trades per run</dt><dd>{p.maxNewTradesPerRun}</dd>
             <dt>Max open positions</dt><dd>{p.maxOpenPositions}</dd>

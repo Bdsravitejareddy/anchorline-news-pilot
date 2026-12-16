@@ -277,12 +277,9 @@ async function main() {
   const value = (t: (typeof sized)[number]) => t.qty * Number(t.entry_price || 0);
   const fresh = sized.filter(t => t.entry_price && Number(t.source_trust) <= 1.0001);
   const proven = sized.filter(t => t.entry_price && Number(t.source_trust) > 1.05);
-  check("Buys from sources with no track record use the $100 starting stake (whole shares, at most 3x)",
-    fresh.length > 0 && fresh.every(t => value(t) <= 300),
-    fresh.map(t => `${t.symbol} $${value(t).toFixed(0)}`).join(", ") || "none");
-  check("A source that keeps being right gets bigger positions",
-    proven.length > 0 && proven.every(t => value(t) > 150),
-    proven.map(t => `${t.symbol} $${value(t).toFixed(0)} (trust ${Number(t.source_trust).toFixed(2)})`).join(", ") || "none");
+  check("Every buy is one share, whatever the source's trust (no track record or proven)",
+    [...fresh, ...proven].length > 0 && [...fresh, ...proven].every(t => Number(t.qty) === 1),
+    [...fresh, ...proven].map(t => `${t.symbol} ${t.qty} sh (trust ${Number(t.source_trust).toFixed(2)})`).join(", ") || "none");
   check("No calls escaped to the real internet", world.unmocked.length === 0, world.unmocked.slice(0, 5).join(", "));
 
   const incidents = await q<{ code: string; where_: string; severity: string; title: string; what: string; root_cause: string; next_steps: string[]; count: number; notified_at: string | null; detail: string }>("SELECT * FROM incidents ORDER BY first_seen");
