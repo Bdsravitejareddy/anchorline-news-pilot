@@ -9,7 +9,7 @@ import { decodeEntities, stripHtml } from "./util";
 import { extractTickers, extractUniverseTickers } from "./tickers";
 import { googleAlertsFromEmail, googleAlertsFromRss } from "./googleAlerts";
 import { fetch8kText, mapLimit } from "./sec8kText";
-import { discoverSources, reviewProbation } from "./discover";
+import { discoverSources, recordTrials, resolveTrials, reviewProbation } from "./discover";
 
 export type NewsInput = {
   source_key: string; external_id: string | null; url: string; headline: string; summary: string | null;
@@ -268,7 +268,6 @@ export async function ingestNews(run: Run): Promise<number> {
   const universe = await tickerUniverse();
   // Vetted candidates are checked for a working feed and promoted or retired on their track record (discover.ts).
   await discoverSources(run, (key, url) => rssSource(key, [url], run, universe)).catch(e => run.problem("source discovery", e));
-  await reviewProbation(run).catch(e => run.problem("source review", e));
   const probation = await q<{ key: string; feed_url: string }>(
     "SELECT key, feed_url FROM sources WHERE status = 'probation' AND feed_url IS NOT NULL").catch(() => []);
   const sources: [string, () => Promise<NewsInput[]>][] = [
@@ -293,5 +292,9 @@ export async function ingestNews(run: Run): Promise<number> {
   }));
   const total = results.reduce((s, r) => s + r.inserted, 0);
   run.note(`news: ingested ${total} new items`, results);
+  // Probation sources: record their stories as trials, measure older trials, then promote or retire on the results.
+  await recordTrials(run).catch(e => run.problem("source trials", e));
+  await resolveTrials(run).catch(e => run.problem("source trials", e));
+  await reviewProbation(run).catch(e => run.problem("source review", e));
   return total;
 }

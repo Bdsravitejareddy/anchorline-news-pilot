@@ -195,3 +195,19 @@ ALTER TABLE sources ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'activ
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS feed_url TEXT;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS proposed_at TIMESTAMPTZ;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS status_at TIMESTAMPTZ;
+-- Trials: each probation story that names a stock is recorded with the price then, and measured TRIAL_DAYS later
+-- against SPY. hit = the stock beat SPY over that window. Used to promote or retire probation sources. No orders.
+CREATE TABLE IF NOT EXISTS source_trials (
+  news_id INT NOT NULL,
+  symbol TEXT NOT NULL,
+  source_key TEXT NOT NULL,
+  seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  stock_seen REAL NOT NULL,
+  spy_seen REAL NOT NULL,
+  resolved_at TIMESTAMPTZ,
+  stock_later REAL,
+  spy_later REAL,
+  hit BOOLEAN,
+  PRIMARY KEY (news_id, symbol)
+);
+CREATE INDEX IF NOT EXISTS source_trials_source ON source_trials(source_key, resolved_at);
