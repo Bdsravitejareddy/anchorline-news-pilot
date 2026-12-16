@@ -349,10 +349,10 @@ function isLightMode(){return document.documentElement.classList.contains("light
         const usableHalfH = h * 0.41;
 
         const light = isLightMode();
-        const bg = light ? '#FFFFFF' : '#090B10';
-        const ink = light ? '#000000' : '#F4F6FB';
-        const muted = light ? '#737373' : '#7B8499';
-        const gridColor = light ? 'rgba(0,0,0,0.08)' : 'rgba(148,163,184,0.10)';
+        const bg = light ? '#FFFFFF' : '#000000';
+        const ink = light ? '#000000' : '#FFFFFF';
+        const muted = light ? '#737373' : '#666666';
+        const gridColor = light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
         const upColor = light ? '#059669' : '#34D399';
         const downColor = light ? '#DC2626' : '#F87171';
 
@@ -366,8 +366,8 @@ function isLightMode(){return document.documentElement.classList.contains("light
           waterGrad.addColorStop(0, 'rgba(15, 23, 42, 0.05)');
           waterGrad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
         } else {
-          waterGrad.addColorStop(0, 'rgba(99, 102, 241, 0.08)');
-          waterGrad.addColorStop(1, 'rgba(56, 189, 248, 0.16)');
+          waterGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+          waterGrad.addColorStop(1, 'rgba(255, 255, 255, 0.11)');
         }
 
         eqCtx.beginPath();

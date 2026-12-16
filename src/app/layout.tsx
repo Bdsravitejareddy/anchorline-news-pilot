@@ -30,7 +30,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: TAILWIND_CONFIG }} />
       </head>
       <body className="antialiased">
-        <div className="border-b border-hair surface-panel overflow-hidden py-1.5 font-mono text-[11px] tabular-nums select-none" aria-label="Simulated Holdings Ticker">
+        <div className="astro-beam-backdrop" aria-hidden="true">
+          <div className="astro-stars" />
+          <div className="astro-beam-halo" />
+          <div className="astro-beam-core" />
+          <div className="astro-beam-flare" />
+        </div>
+        <div className="border-b border-hair surface-panel overflow-hidden py-1.5 font-mono text-[11px] tabular-nums select-none relative z-10" aria-label="Simulated Holdings Ticker">
           <div className="macro-marquee" id="macro-marquee-track" />
         </div>
         <header className="pilot-top">
