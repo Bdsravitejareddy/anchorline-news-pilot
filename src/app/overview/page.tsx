@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { safe } from "../lib/metrics";
-import { buildInsights, getDashboard, nextRuns, shortText, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../lib/insights";
-import EquityChart from "../components/EquityChart";
-import { Delta, Empty, Insight, Insights, Kpi, Kpis, PageHeader, Panel, Pill, tradeStatusTone } from "../components/ui";
-import { money, pct, price, signedMoney, signedPct, timeIST, timeNY, tone, ymd } from "../components/format";
+import { safe } from "../../lib/metrics";
+import { buildInsights, getDashboard, nextRuns, shortText, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../../lib/insights";
+import EquityChart from "../../components/EquityChart";
+import { Delta, Empty, Insight, Insights, Kpi, Kpis, PageHeader, Panel, Pill, tradeStatusTone } from "../../components/ui";
+import { money, pct, price, signedMoney, signedPct, timeIST, timeNY, tone, ymd } from "../../components/format";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
