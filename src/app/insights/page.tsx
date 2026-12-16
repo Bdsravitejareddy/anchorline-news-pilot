@@ -1,5 +1,5 @@
 import { q } from "@/lib/db";
-import { getFamilies, safe, STARTING_CAPITAL, TARGET_TRADES } from "@/lib/metrics";
+import { getFamilies, getSources, safe, STARTING_CAPITAL, TARGET_TRADES } from "@/lib/metrics";
 import { getDashboard, statusSentence } from "@/lib/insights";
 import { Empty, PageHeader } from "@/components/ui";
 import InsightsClient, { type InsightsPayload } from "./InsightsClient";
@@ -8,9 +8,10 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function InsightsPage() {
-  const [dashRes, famRes, newsStatsRes, probRes, emailRes, trustRes] = await Promise.all([
+  const [dashRes, famRes, sourcesRes, newsStatsRes, probRes, emailRes, trustRes] = await Promise.all([
     safe(() => getDashboard()),
     safe(() => getFamilies()),
+    safe(() => getSources()),
     safe(() => q<{ source_key: string; n24: number; ntot: number }>(
       `SELECT source_key,
               count(*) FILTER (WHERE COALESCE(published_at, fetched_at) > now() - interval '24 hours')::int AS n24,
@@ -45,7 +46,7 @@ export default async function InsightsPage() {
   const news24h = (newsStatsRes.data ?? []).reduce((s, r) => s + Number(r.n24), 0);
   const newsTotal = (newsStatsRes.data ?? []).reduce((s, r) => s + Number(r.ntot), 0);
 
-  const activeSources = d.sources
+  const activeSources = (sourcesRes.data ?? [])
     .map(s => ({
       key: s.key,
       name: s.name,
