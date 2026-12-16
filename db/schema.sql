@@ -187,3 +187,11 @@ INSERT INTO interventions (action, detail, actor)
   FROM rules WHERE id = 1 AND limits_rev < 1;
 UPDATE rules SET params = params || '{"maxNewTradesPerRun": 20, "maxOpenPositions": 30}'::jsonb, limits_rev = 1, updated_at = now()
   WHERE id = 1 AND limits_rev < 1;
+
+-- Discovered news sources. status: 'active' (trusted, used for trades) | 'probation' (found by discovery: read and
+-- measured, never used to buy until established sources confirm its stories) | 'retired' (stopped being read).
+-- Guarded by sources.status so existing databases get the columns on first use.
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS feed_url TEXT;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS proposed_at TIMESTAMPTZ;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS status_at TIMESTAMPTZ;

@@ -373,6 +373,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     case "www.prnewswire.com": return world.fail.prnewswire403 ? new Response("Access denied", { status: 403 }) : new Response(rss([]), { status: 200 });
     case "feed.businesswire.com": return new Response(rss(world.businesswire), { status: 200 });
     case "www.federalreserve.gov": return new Response(rss([]), { status: 200 });
+    case "www.fda.gov": return new Response(rss([]), { status: 200 }); // discovery candidate: no items, so it is not admitted
     case "news.google.com": return new Response(rss([]), { status: 200 }); // broad Google News queries (empty in the sim)
     case "www.sec.gov":
       return url.pathname.endsWith("company_tickers.json") ? json({}) : new Response(`<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>`, { status: 200 });

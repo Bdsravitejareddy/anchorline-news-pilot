@@ -154,7 +154,11 @@ export async function riskFilter(run: Run, rules: Rules, analysis: Analysis): Pr
     // Quality filters. A stop-loss only makes sense on a liquid stock whose normal daily range is smaller than the stop.
     const cooled = await one("SELECT 1 FROM trades WHERE symbol = $1 AND status = 'closed' AND exit_reason = 'stop_loss' AND exit_at > now() - make_interval(days => $2)", [c.symbol, p.cooldownDays]);
     if (cooled) { reject(c, `cooling down: stopped out of ${c.symbol} within ${p.cooldownDays} days`, score, sourceTrust, sourceKey); continue; }
-    const src = await one<{ trades: number; wins: number }>("SELECT trades, wins FROM sources WHERE key = $1", [sourceKey]);
+    const src = await one<{ trades: number; wins: number; status: string }>("SELECT trades, wins, status FROM sources WHERE key = $1", [sourceKey]);
+    // Discovered sources are read and measured but cannot trigger a buy until established sources confirm their stories.
+    if (src && src.status === "probation") {
+      reject(c, `source ${sourceKey} is on probation: not yet confirmed by established sources`, score, sourceTrust, sourceKey); continue;
+    }
     if (src && src.trades >= 4 && src.wins / src.trades < p.minSourceWinRate) {
       reject(c, `source ${sourceKey} disabled: ${src.wins} wins in ${src.trades} closed trades`, score, sourceTrust, sourceKey); continue;
     }
