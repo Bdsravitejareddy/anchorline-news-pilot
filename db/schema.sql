@@ -234,3 +234,14 @@ INSERT INTO interventions (action, detail, actor)
   FROM rules WHERE id = 1 AND score_rev < 1;
 UPDATE rules SET params = params || '{"minScore": 0.75, "trustWeight": 0.5}'::jsonb, score_rev = 1, updated_at = now()
   WHERE id = 1 AND score_rev < 1;
+
+-- Family fund withdrawal ledger: allows any client family to withdraw funds from their share of the pilot portfolio.
+CREATE TABLE IF NOT EXISTS family_withdrawals (
+  id SERIAL PRIMARY KEY,
+  family_id INT NOT NULL REFERENCES families(id),
+  amount REAL NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  equity_at_request REAL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS family_withdrawals_fam ON family_withdrawals(family_id, created_at DESC);

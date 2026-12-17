@@ -210,7 +210,7 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   if (alpacaPos && alpacaPos.length > 0) {
     let u = 0;
     for (const p of alpacaPos) {
-      openCost += Math.abs(num(p.cost_basis) ?? ((num(p.avg_entry_price) ?? 0) * Math.abs(num(p.qty) ?? 0)));
+      openCost += Math.abs((num(p.avg_entry_price) ?? 0) * (num(p.qty) ?? 0));
       u += num(p.unrealized_pl) ?? 0;
     }
     unrealizedPnl = u;
