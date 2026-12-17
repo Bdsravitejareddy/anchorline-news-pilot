@@ -52,7 +52,8 @@ function ensureSchema(): Promise<void> {
             AND EXISTS (SELECT 1 FROM information_schema.columns
                         WHERE table_schema = 'public' AND table_name = 'rules' AND column_name = 'score_rev')
             AND to_regclass('public.source_trials') IS NOT NULL
-            AND to_regclass('public.pending_rule_changes') IS NOT NULL AS ok`
+            AND to_regclass('public.pending_rule_changes') IS NOT NULL
+            AND to_regclass('public.family_withdrawals') IS NOT NULL AS ok`
       )) as { ok: boolean }[];
       if (row?.ok) return;
       for (const stmt of statements(SCHEMA_SQL)) await sql.query(stmt);

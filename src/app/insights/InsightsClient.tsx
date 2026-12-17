@@ -23,6 +23,9 @@ export type InsightsPayload = {
   cashPct: number | null;
   pnl: number | null;
   totalReturnPct: number | null;
+  investedCapital: number | null;
+  activeInvested: number | null;
+  returnOnInvestedPct: number | null;
   alphaPct: number | null;
   comparePct: number | null;
   spyReturnPct: number | null;
@@ -258,6 +261,15 @@ export default function InsightsClient({ data, initialFamilyId = "all" }: { data
           label={fam ? `${fam.name.replace(" Family", "")} share` : "Portfolio value"}
           value={money(curVal, Boolean(fam))}
           foot={gainVal !== null ? <><Delta n={gainVal}>{signedMoney(gainVal, Boolean(fam))}</Delta><span>({signedPct(data.totalReturnPct)}) vs {money(startVal)}</span></> : `Started at ${money(startVal)}`}
+        />
+        <Kpi
+          label="Gain on invested"
+          value={data.returnOnInvestedPct !== null ? signedPct(data.returnOnInvestedPct) : "—"}
+          tone={data.returnOnInvestedPct !== null ? (tone(data.returnOnInvestedPct) as "pos" | "neg" | "") : ""}
+          foot={data.investedCapital !== null
+            ? <><Delta n={gainVal}>{signedMoney(gainVal, Boolean(fam))}</Delta><span>on {money(data.investedCapital * scale, Boolean(fam))} invested</span></>
+            : "No capital deployed yet"}
+          hint="Gain or loss divided by capital actually put into trades, excluding idle cash"
         />
         <Kpi
           label="Return vs SPY"

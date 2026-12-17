@@ -121,7 +121,10 @@ function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null
         <div className="tr-stat">
           <span className="tr-stat-l">Portfolio Equity</span>
           <strong className="tr-stat-v">{money(o?.equity)}</strong>
-          <span className="tr-stat-s">{o?.pnl != null ? `${signedMoney(o.pnl)} (${signedPct(o.totalReturnPct)})` : "Syncing"}</span>
+          <span className="tr-stat-s">
+            {o?.pnl != null ? `${signedMoney(o.pnl)} (${signedPct(o.totalReturnPct)} total` : "Syncing"}
+            {o?.returnOnInvestedPct != null ? ` · ${signedPct(o.returnOnInvestedPct)} on invested)` : o?.pnl != null ? ")" : ""}
+          </span>
         </div>
         <div className="tr-stat">
           <span className="tr-stat-l">Orders &amp; Positions</span>
@@ -162,7 +165,13 @@ function KpiRow({ d }: { d: Dashboard }) {
   return (
     <Kpis>
       <Kpi label="Portfolio value" value={money(o?.equity)}
-        foot={o?.pnl != null ? <><Delta n={o.pnl}>{signedMoney(o.pnl)}</Delta><span>({signedPct(o.totalReturnPct)}) since start</span></> : "Broker not connected"} />
+        foot={o?.pnl != null ? <><Delta n={o.pnl}>{signedMoney(o.pnl)}</Delta><span>({signedPct(o.totalReturnPct)}) on $100k total</span></> : "Broker not connected"} />
+      <Kpi label="Gain on invested" value={o?.returnOnInvestedPct != null ? signedPct(o.returnOnInvestedPct) : "—"}
+        tone={o?.returnOnInvestedPct != null ? (tone(o.returnOnInvestedPct) as "pos" | "neg" | "") : ""}
+        foot={o?.investedCapital != null
+          ? <><Delta n={o.pnl}>{signedMoney(o.pnl)}</Delta><span>on {money(o.investedCapital)} invested</span></>
+          : "No capital deployed yet"}
+        hint="Net gain or loss divided by capital actually invested in trades (excludes idle cash)" />
       <Kpi label="Return vs SPY" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={o?.alphaPct != null ? (tone(o.alphaPct) as "pos" | "neg" | "") : ""}
         foot={o?.alphaPct != null ? <span>Since first trade: you {signedPct(o.comparePct)} · SPY {signedPct(o.spyReturnPct)}</span>
           : <span>{before ? `Starts ${ymd(d.clock.start)}` : o?.investedFrom == null ? "Not invested yet — no trades placed" : "SPY data unavailable"}</span>}

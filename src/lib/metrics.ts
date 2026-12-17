@@ -152,6 +152,12 @@ export type Overview = {
   equity: number | null; cash: number | null; positionsValue: number | null; cashPct: number | null;
   equitySource: "alpaca" | "snapshot" | null;
   totalReturnPct: number | null; pnl: number | null;
+  /** Capital deployed into trades (held cost basis + closed cost basis) and return on that invested amount. */
+  investedCapital: number | null;
+  activeInvested: number | null;
+  unrealizedPnl: number | null;
+  returnOnInvestedPct: number | null;
+  activeReturnPct: number | null;
   /** The comparison window starts at the first trade (money first went in). Null = not invested yet. */
   investedFrom: string | null;
   /** Portfolio return over that window (not the whole pilot), and SPY over the same window. */
@@ -169,13 +175,17 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   const warnings: string[] = [];
   let equity: number | null = null, cash: number | null = null, positionsValue: number | null = null;
   let equitySource: Overview["equitySource"] = null, openPositions: number | null = null;
+  let alpacaPos: Awaited<ReturnType<typeof alpaca.positions>> | null = null;
 
   try {
     const a = await alpaca.account();
     equity = num(a.equity); cash = num(a.cash);
     if (equity !== null && cash !== null) positionsValue = equity - cash;
     equitySource = "alpaca";
-    try { openPositions = (await alpaca.positions()).length; } catch { /* fall back to DB below */ }
+    try {
+      alpacaPos = await alpaca.positions();
+      openPositions = alpacaPos.length;
+    } catch { /* fall back to DB below */ }
   } catch (e) {
     warnings.push(`Live broker data unavailable: ${(e as Error).message}`);
     try {
@@ -185,13 +195,41 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   }
 
   let stats: TradeStats | null = null;
+  let tradeList: Trade[] = [];
   try {
-    const t = trades ?? (await getTrades());
-    stats = tradeStats(t);
+    tradeList = trades ?? (await getTrades());
+    stats = tradeStats(tradeList);
     if (openPositions === null) openPositions = stats.open;
   } catch (e) {
     warnings.push(`Trade log unavailable: ${(e as Error).message}`);
   }
+
+  // Return on invested capital (excludes idle cash sitting in the $100k account).
+  let openCost = 0;
+  let unrealizedPnl: number | null = null;
+  if (alpacaPos && alpacaPos.length > 0) {
+    let u = 0;
+    for (const p of alpacaPos) {
+      openCost += Math.abs(num(p.cost_basis) ?? ((num(p.avg_entry_price) ?? 0) * Math.abs(num(p.qty) ?? 0)));
+      u += num(p.unrealized_pl) ?? 0;
+    }
+    unrealizedPnl = u;
+  } else {
+    for (const t of tradeList) {
+      if (t.status === "open" && t.entry_price !== null) openCost += Math.abs(t.qty * t.entry_price);
+    }
+    if (openCost > 0 && positionsValue !== null) unrealizedPnl = positionsValue - openCost;
+  }
+  let closedCost = 0;
+  for (const t of tradeList) {
+    if (t.status === "closed" && t.entry_price !== null) closedCost += Math.abs(t.qty * t.entry_price);
+  }
+  const activeInvested = openCost > 0 ? openCost : null;
+  const investedCapital = openCost + closedCost > 0 ? openCost + closedCost : null;
+  const pnl = equity !== null ? equity - STARTING_CAPITAL : null;
+  const netInvestedPnl = unrealizedPnl !== null ? unrealizedPnl + (stats?.realizedPnl ?? 0) : pnl;
+  const returnOnInvestedPct = investedCapital && netInvestedPnl !== null ? (netInvestedPnl / investedCapital) * 100 : null;
+  const activeReturnPct = activeInvested && unrealizedPnl !== null ? (unrealizedPnl / activeInvested) * 100 : null;
 
   const totalReturnPct = equity !== null ? (equity / STARTING_CAPITAL - 1) * 100 : null;
   // Compare only from the moment money first went in. Before that the account is all cash, and "beating SPY" would
@@ -209,7 +247,8 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   const start = env.pilotStart(), end = env.pilotEnd(), today = nyDate();
   return {
     equity, cash, positionsValue, cashPct: equity && cash !== null ? (cash / equity) * 100 : null, equitySource,
-    totalReturnPct, pnl: equity !== null ? equity - STARTING_CAPITAL : null,
+    totalReturnPct, pnl,
+    investedCapital, activeInvested, unrealizedPnl, returnOnInvestedPct, activeReturnPct,
     investedFrom, comparePct, spyReturnPct,
     alphaPct: comparePct !== null && spyReturnPct !== null ? comparePct - spyReturnPct : null,
     openPositions, stats, rules, lastRun,
@@ -324,6 +363,7 @@ export async function getRuns(limit = 100): Promise<RunRow[]> {
 
 // ---------------------------------------------------------------- families
 export type Family = { id: number; name: string; contact: string; share_pct: number };
+export type FamilyWithdrawal = { id: number; family_id: number; amount: number; note: string; equity_at_request: number | null; created_at: string | null };
 
 export async function getFamilies(): Promise<Family[]> {
   const rows = await q("SELECT id, name, contact, share_pct FROM families ORDER BY id");
@@ -335,4 +375,18 @@ export async function getFamily(id: number): Promise<Family | null> {
   const rows = await q("SELECT id, name, contact, share_pct FROM families WHERE id = $1", [id]);
   const r = rows[0];
   return r ? { id: Number(r.id), name: String(r.name), contact: String(r.contact), share_pct: num(r.share_pct) ?? 0 } : null;
+}
+
+export async function getFamilyWithdrawals(familyId?: number): Promise<FamilyWithdrawal[]> {
+  const rows = familyId
+    ? await q("SELECT id, family_id, amount, note, equity_at_request, created_at FROM family_withdrawals WHERE family_id = $1 ORDER BY created_at DESC, id DESC", [familyId])
+    : await q("SELECT id, family_id, amount, note, equity_at_request, created_at FROM family_withdrawals ORDER BY created_at DESC, id DESC");
+  return rows.map(r => ({
+    id: Number(r.id),
+    family_id: Number(r.family_id),
+    amount: num(r.amount) ?? 0,
+    note: String(r.note ?? ""),
+    equity_at_request: num(r.equity_at_request),
+    created_at: iso(r.created_at),
+  }));
 }

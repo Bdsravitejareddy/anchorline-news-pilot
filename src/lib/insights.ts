@@ -70,8 +70,8 @@ export function pilotClock(now = new Date()): PilotClock {
 // ---------------------------------------------------------------- schedule
 export type ScheduledRun = { kind: string; label: string; what: string; at: string };
 const SCHEDULE = [
-  { kind: "morning", label: "Morning run", what: "Reads overnight news, may buy", h: 13, m: 0 },
-  { kind: "midday", label: "Midday run", what: "Fresh news check, may buy", h: 15, m: 0 },
+  { kind: "morning", label: "Morning run", what: "Inbox, sync & daily report (buys wait until 10:30 NY)", h: 11, m: 0 },
+  { kind: "midday", label: "Midday run", what: "1h after open — fresh news check, may buy", h: 15, m: 30 },
   { kind: "afternoon", label: "Afternoon run", what: "Inbox, then fresh news check, may buy", h: 17, m: 0 },
   { kind: "exit", label: "Exit run", what: "Sells positions that are due", h: 19, m: 30 },
 ];

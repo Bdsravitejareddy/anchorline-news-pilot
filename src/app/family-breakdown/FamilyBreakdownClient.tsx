@@ -9,6 +9,7 @@ export type BreakdownFamily = {
   name: string;
   contact: string;
   share_pct: number;
+  withdrawn: number;
 };
 
 export default function FamilyBreakdownClient({
@@ -80,7 +81,8 @@ export default function FamilyBreakdownClient({
                 <th>Family</th>
                 <th className="num">Share</th>
                 <th className="num">Starting</th>
-                <th className="num">Current value</th>
+                <th className="num">Withdrawn</th>
+                <th className="num">Remaining</th>
                 <th className="num">Gain / loss</th>
                 <th></th>
               </tr>
@@ -89,7 +91,8 @@ export default function FamilyBreakdownClient({
               {filtered.length ? (
                 filtered.map(f => {
                   const k = f.share_pct / 100;
-                  const val = equity !== null ? equity * k : null;
+                  const gross = equity !== null ? equity * k : null;
+                  const remaining = gross !== null ? Math.max(0, gross - f.withdrawn) : null;
                   const g = pnl !== null ? pnl * k : null;
                   return (
                     <tr key={f.id}>
@@ -101,11 +104,15 @@ export default function FamilyBreakdownClient({
                       </td>
                       <td className="num">{pct(f.share_pct, 1)}</td>
                       <td className="num">{money(startingCapital * k)}</td>
-                      <td className="num">{money(val, true)}</td>
+                      <td className="num">{f.withdrawn > 0 ? money(f.withdrawn, true) : "—"}</td>
+                      <td className="num">{money(remaining, true)}</td>
                       <td className="num">
                         {g !== null ? <Delta n={g}>{signedMoney(g, true)}</Delta> : "—"}
                       </td>
-                      <td className="num">
+                      <td className="num" style={{ whiteSpace: "nowrap" }}>
+                        <Link href={`/family/${f.id}#withdraw`} className="btn sm" style={{ marginRight: 6 }}>
+                          Withdraw
+                        </Link>
                         <Link href={`/family/${f.id}`} className="btn sm">
                           View →
                         </Link>
@@ -115,7 +122,7 @@ export default function FamilyBreakdownClient({
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="muted" style={{ padding: "14px 10px" }}>
+                  <td colSpan={7} className="muted" style={{ padding: "14px 10px" }}>
                     No families match “{query}”.
                   </td>
                 </tr>

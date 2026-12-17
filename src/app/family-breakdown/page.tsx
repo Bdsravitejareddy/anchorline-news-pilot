@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getFamilies, getOverview, safe, STARTING_CAPITAL } from "@/lib/metrics";
+import { getFamilies, getFamilyWithdrawals, getOverview, safe, STARTING_CAPITAL } from "@/lib/metrics";
 import { Empty, PageHeader } from "@/components/ui";
 import FamilyBreakdownClient from "./FamilyBreakdownClient";
 
@@ -7,8 +7,16 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export default async function FamilyBreakdownPage() {
-  const [famsRes, ovRes] = await Promise.all([safe(() => getFamilies()), safe(() => getOverview())]);
+  const [famsRes, ovRes, wdRes] = await Promise.all([
+    safe(() => getFamilies()),
+    safe(() => getOverview()),
+    safe(() => getFamilyWithdrawals()),
+  ]);
   const families = famsRes.data ?? [];
+  const withdrawnByFamily = new Map<number, number>();
+  for (const w of wdRes.data ?? []) {
+    withdrawnByFamily.set(w.family_id, (withdrawnByFamily.get(w.family_id) ?? 0) + w.amount);
+  }
 
   return (
     <>
@@ -30,6 +38,7 @@ export default async function FamilyBreakdownPage() {
             name: f.name,
             contact: f.contact,
             share_pct: f.share_pct,
+            withdrawn: withdrawnByFamily.get(f.id) ?? 0,
           }))}
           startingCapital={STARTING_CAPITAL}
           equity={ovRes.data?.equity ?? null}

@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { getFamily, safe } from "../../../lib/metrics";
+import { getFamily, getFamilyWithdrawals, safe } from "../../../lib/metrics";
 import { familyStories, getDashboard, getRecentDryIdeas, STARTING_CAPITAL } from "../../../lib/insights";
 import EquityChart from "../../../components/EquityChart";
 import { Delta, Empty, Kpi, Kpis, PageHeader, Panel, Pill } from "../../../components/ui";
 import { money, signedMoney, signedPct, tone, ymd } from "../../../components/format";
 import type { Rules } from "../../../lib/config";
+import FamilyWithdrawPanel from "./FamilyWithdrawPanel";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -32,8 +33,15 @@ function Protections({ rules }: { rules: Rules | null | undefined }) {
 
 export default async function FamilyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [fam, dash, ideas] = await Promise.all([safe(() => getFamily(Number(id))), safe(() => getDashboard()), safe(() => getRecentDryIdeas(7))]);
+  const famId = Number(id);
+  const [fam, dash, ideas, wdRes] = await Promise.all([
+    safe(() => getFamily(famId)),
+    safe(() => getDashboard()),
+    safe(() => getRecentDryIdeas(7)),
+    safe(() => getFamilyWithdrawals(famId)),
+  ]);
   const f = fam.data, d = dash.data;
+  const withdrawals = wdRes.data ?? [];
 
   if (!f) {
     return (
@@ -51,8 +59,11 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
   const k = f.share_pct / 100;
   const o = d?.overview ?? null;
   const start = STARTING_CAPITAL * k;
-  const value = o?.equity != null ? o.equity * k : null;
-  const gain = value !== null ? value - start : null;
+  const grossValue = o?.equity != null ? o.equity * k : null;
+  const withdrawnTotal = withdrawals.reduce((s, w) => s + w.amount, 0);
+  const value = grossValue !== null ? Math.max(0, grossValue - withdrawnTotal) : null;
+  const gain = grossValue !== null ? grossValue - start : null;
+  const investedShare = o?.investedCapital != null ? o.investedCapital * k : null;
   const stories = familyStories(d?.trades ?? [], ideas.data ?? [], k, 7);
   const contact = f.contact.replace(/^Point of contact:\s*/i, "");
   const before = d?.clock.phase === "before";
@@ -61,15 +72,27 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader title={f.name}
         sub={<>Prepared for {contact}. Your family holds <b>{f.share_pct}%</b> of Anchorline&apos;s news-driven pilot portfolio.</>}
-        actions={<Link href="/family" className="btn sm">All families</Link>} />
+        actions={
+          <div className="ov-head-actions">
+            <a href="#withdraw" className="btn sm primary">Withdraw funds</a>
+            <Link href="/family-breakdown" className="btn sm">Family breakdown</Link>
+            <Link href="/family" className="btn sm">All families</Link>
+          </div>
+        } />
 
       <section className="panel ow-hero fam-hero">
         <div>
-          <div className="ow-label">Your family&apos;s share today</div>
+          <div className="ow-label">{withdrawnTotal > 0 ? "Remaining in fund today" : "Your family\u2019s share today"}</div>
           <div className="ow-big">{money(value, true)}</div>
           <div className="ow-ret">
             {gain !== null
-              ? <><Delta n={gain}>{signedMoney(gain, true)}</Delta> <span className="muted">since your starting {money(start)}</span></>
+              ? <>
+                  <Delta n={gain}>{signedMoney(gain, true)}</Delta>{" "}
+                  <span className="muted">
+                    since your starting {money(start)}
+                    {withdrawnTotal > 0 ? ` · ${money(withdrawnTotal, true)} withdrawn` : ""}
+                  </span>
+                </>
               : <span className="muted">Your starting amount: {money(start)}. Today&apos;s value will appear once the system is connected.</span>}
           </div>
         </div>
@@ -84,7 +107,10 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
 
       <Kpis>
         <Kpi label="Started with" value={money(start)} foot={`${f.share_pct}% of $100,000`} />
-        <Kpi label="Gain / loss" value={signedMoney(gain, true)} tone={(tone(gain) as "pos" | "neg" | "") || ""} foot={o?.totalReturnPct != null ? signedPct(o.totalReturnPct) : "—"} />
+        <Kpi label="Gain / loss" value={signedMoney(gain, true)} tone={(tone(gain) as "pos" | "neg" | "") || ""} foot={o?.totalReturnPct != null ? `${signedPct(o.totalReturnPct)} on total fund` : "—"} />
+        <Kpi label="Gain on invested" value={o?.returnOnInvestedPct != null ? signedPct(o.returnOnInvestedPct) : "—"} tone={(tone(o?.returnOnInvestedPct) as "pos" | "neg" | "") || ""}
+          foot={investedShare != null ? `${signedMoney(gain, true)} on ${money(investedShare, true)} invested` : "No capital deployed yet"}
+          hint="Return on the portion of your family's fund actually invested in stocks, excluding idle cash" />
         <Kpi label="Compared with the market" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={(tone(o?.alphaPct) as "pos" | "neg" | "") || ""}
           foot={o?.alphaPct != null ? (o.alphaPct >= 0 ? "ahead of the S&P 500 since our first trade" : "behind the S&P 500 since our first trade") : before ? "from the first trading day" : o?.investedFrom == null ? "nothing invested yet" : "not available yet"} />
       </Kpis>
@@ -111,6 +137,12 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
           </Panel>
         </div>
         <div className="stack">
+          <FamilyWithdrawPanel
+            familyId={f.id}
+            familyName={f.name}
+            grossShare={grossValue ?? start}
+            initialWithdrawals={withdrawals}
+          />
           <Protections rules={o?.rules} />
         </div>
       </div>
