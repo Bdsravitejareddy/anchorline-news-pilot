@@ -50,7 +50,9 @@ export async function GET() {
     const since = nyMidnight(nyDate());
     const trades = await q<{ symbol: string; status: string; entry_price: number | null; return_pct: number | null; catalyst: string | null }>(
       `SELECT symbol, status, entry_price, return_pct, catalyst FROM trades
-        WHERE status <> 'cancelled' AND COALESCE(entry_at, created_at) >= $1 ORDER BY id`, [since]);
+        WHERE status IN ('open', 'pending')
+           OR (status = 'closed' AND COALESCE(exit_at, entry_at, created_at) >= $1)
+        ORDER BY id`, [since]);
     // Recommendations: the stocks the most recent completed analysis run accepted, whether or not an order exists yet.
     // A stock leaves the list when a later run no longer accepts it, so the page always shows what is recommended now.
     const latestRun = await one<{ id: number; kind: string; started_at: string; status: string }>(
