@@ -69,9 +69,25 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
   if (stats.open) ins.push({ tone: "info", text: <><b>{stats.open}</b> position{stats.open === 1 ? " is" : "s are"} open now; each must be sold by its sell-by date (max 3 trading days).</> });
   if (skipped.length) ins.push({ tone: "", text: <>The system also passed on <b>{skipped.length}</b> idea{skipped.length === 1 ? "" : "s"} that failed a rule or the score threshold.</> });
 
+  const exportHref = (fmt: "csv" | "excel") => {
+    const p = new URLSearchParams({ format: fmt });
+    if (status === "open" || status === "closed" || status === "pending") p.set("status", status);
+    if (query) p.set("q", query);
+    return `/api/trades/export?${p.toString()}`;
+  };
+
   return (
     <>
-      <PageHeader title="Trades" sub="Every position the system opened, why it bought, and how it turned out versus simply holding the S&P 500 (SPY)." />
+      <PageHeader
+        title="Trades"
+        sub="Every position the system opened, why it bought, and how it turned out versus simply holding the S&P 500 (SPY)."
+        actions={
+          <div className="ov-head-actions">
+            <a href={exportHref("csv")} download className="btn sm">Export CSV</a>
+            <a href={exportHref("excel")} download className="btn sm primary">Export Excel (.xls)</a>
+          </div>
+        }
+      />
 
       <Insights>
         {ins.slice(0, 3).map((x, i) => <Insight key={i} tone={x.tone}>{x.text}</Insight>)}
