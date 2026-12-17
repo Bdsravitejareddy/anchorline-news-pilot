@@ -79,7 +79,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <AutoRefresh intervalMs={15000} />
+      <AutoRefresh intervalMs={60000} />
       <PageHeader
         title="Trades"
         sub="Every position the system opened, why it bought, and how it turned out versus simply holding the S&P 500 (SPY)."

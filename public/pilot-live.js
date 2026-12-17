@@ -667,7 +667,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
     }
 
     loadHoldings();
-    setInterval(loadHoldings, 10000);
+    setInterval(loadHoldings, 60000);
 
     function showToast(msg) {
       const container = document.getElementById('toast-container');

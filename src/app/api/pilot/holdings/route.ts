@@ -46,7 +46,7 @@ function inferSector(symbol: string, text = ""): Sector {
  * use the latest trade price; sold stocks their final return. Read-only: symbol, price and change only.
  */
 export async function GET() {
-  const payload = await cached("api:pilot:holdings", 10_000, async () => {
+  const payload = await cached("api:pilot:holdings", 55_000, async () => {
     const since = nyMidnight(nyDate());
     const trades = await q<{ symbol: string; status: string; entry_price: number | null; return_pct: number | null; catalyst: string | null }>(
       `SELECT symbol, status, entry_price, return_pct, catalyst FROM trades
@@ -105,5 +105,5 @@ export async function GET() {
       : null;
     return { holdings, source, asOf: new Date().toISOString() };
   });
-  return NextResponse.json(payload, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(payload, { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } });
 }

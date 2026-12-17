@@ -52,7 +52,7 @@ export default async function Overview() {
   const insights = buildInsights(d, 5);
   return (
     <>
-      <AutoRefresh intervalMs={15000} />
+      <AutoRefresh intervalMs={60000} />
       <PageHeader
         title="Overview"
         sub={statusSentence(d)}

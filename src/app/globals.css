@@ -20,6 +20,10 @@
       --signal-down: #F87171;
     }
 
+    html, body {
+      overflow-anchor: none;
+    }
+
     html.light-polarity {
       --bg-canvas: #FFFFFF;
       --bg-surface: #FAFAFA;
