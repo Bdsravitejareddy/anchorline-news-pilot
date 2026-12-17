@@ -13,8 +13,8 @@ type Step = "inbox" | "sync" | "trade" | "exit" | "report" | "digest";
  * a slot as soon as its window opens; whichever call comes first runs it, and the other is skipped.
  */
 export const SLOTS: { kind: string; steps: Step[]; start: string; end: string }[] = [
-  { kind: "morning", steps: ["inbox", "sync", "report"], start: "06:00", end: "09:25" }, // pre-open daily report (no buys before 10:30 NY)
-  { kind: "midday", steps: ["inbox", "trade"], start: "10:30", end: "11:45" },            // 1 hour after US open (09:30 -> 10:30 NY)
+  { kind: "morning", steps: ["inbox", "trade", "report"], start: "06:00", end: "09:25" }, // pre-open buys (queued for open) & daily report
+  { kind: "midday", steps: ["inbox", "trade"], start: "10:00", end: "11:45" },            // live market fresh news & buys
   { kind: "afternoon", steps: ["inbox", "trade"], start: "12:00", end: "13:30" },
   { kind: "midday_report", steps: ["inbox", "sync", "digest"], start: "13:35", end: "14:25" }, // trades so far today
   { kind: "exit", steps: ["inbox", "exit"], start: "14:30", end: "15:45" },               // before the close

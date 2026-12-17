@@ -39,8 +39,8 @@ export async function tradingCycle(run: Run): Promise<TradingCycleResult> {
     run.note(out.noTradeReason);
     return out;
   }
-  // Don't burn fresh news on an analysis whose orders couldn't be placed (weekend/holiday/after hours,
-  // or during the 1-hour post-open wait before 10:30 NY): leave it unanalysed for the next live buy slot.
+  // Don't burn fresh news on an analysis whose orders couldn't be placed (weekend/holiday/after hours):
+  // leave it unanalysed for the next trading day's pre-open or live buy slot.
   const win = await buyWindow();
   if (!win.ok) {
     out.noTradeReason = `${win.why}; news ingested, analysis deferred.`;
