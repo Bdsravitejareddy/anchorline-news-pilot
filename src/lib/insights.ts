@@ -287,13 +287,13 @@ export function buildInsights(d: Dashboard, max = 6): InsightItem[] {
   // Trading paused — the most important thing to know.
   if (p?.tradingPaused) out.push({ key: "paused", priority: 100, tone: "warn", icon: "⏸", lead: "Trading is paused.", text: "No new positions will be opened until the pause is lifted; exits still run.", href: "/strategy", cta: "Strategy" });
 
-  // Performance vs SPY
+  // Performance vs SPY (apples-to-apples on invested capital, excluding idle cash)
   if (o?.comparePct != null && o.spyReturnPct != null && o.alphaPct != null) {
     const a = o.alphaPct;
     out.push({
       key: "perf", priority: 90, tone: a >= 0 ? "pos" : "neg", icon: a >= 0 ? "▲" : "▼",
       lead: a >= 0 ? `Beating the market by ${Math.abs(a).toFixed(2)}%.` : `Trailing the market by ${Math.abs(a).toFixed(2)}%.`,
-      text: `Since our first trade the portfolio is ${sp(o.comparePct, 2)} against ${sp(o.spyReturnPct, 2)} for the S&P 500 (SPY). Cash held before then is not counted.`,
+      text: `On invested capital since our first trade, your trades are ${sp(o.comparePct, 2)} against ${sp(o.spyReturnPct, 2)} for the S&P 500 (SPY). Idle cash is excluded.`,
     });
   }
 

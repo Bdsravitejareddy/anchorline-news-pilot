@@ -173,9 +173,9 @@ function KpiRow({ d }: { d: Dashboard }) {
           : "No capital deployed yet"}
         hint="Net gain or loss divided by capital actually invested in trades (excludes idle cash)" />
       <Kpi label="Return vs SPY" value={o?.alphaPct != null ? signedPct(o.alphaPct) : "—"} tone={o?.alphaPct != null ? (tone(o.alphaPct) as "pos" | "neg" | "") : ""}
-        foot={o?.alphaPct != null ? <span>Since first trade: you {signedPct(o.comparePct)} · SPY {signedPct(o.spyReturnPct)}</span>
+        foot={o?.alphaPct != null ? <span>On invested: you {signedPct(o.comparePct)} · SPY {signedPct(o.spyReturnPct)}</span>
           : <span>{before ? `Starts ${ymd(d.clock.start)}` : o?.investedFrom == null ? "Not invested yet — no trades placed" : "SPY data unavailable"}</span>}
-        hint="Alpha: portfolio return minus SPY return over the pilot" />
+        hint="Alpha: return on invested capital minus S&P 500 (SPY) return over the same window (excludes idle cash)" />
       <Kpi label="Completed trades" value={<>{closed}<span className="ov-of"> / {TARGET_TRADES}</span></>} meter={(closed / TARGET_TRADES) * 100}
         foot={d.clock.phase === "after" ? "Pilot finished" : `${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
       <Kpi label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"}

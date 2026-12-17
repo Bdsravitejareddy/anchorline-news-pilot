@@ -100,7 +100,7 @@ export default async function FamilyPage({ params }: { params: Promise<{ id: str
           {before
             ? <>The pilot starts on <b>{ymd(d?.clock.start)}</b>. Until then the system is practising — no money is being used.</>
             : o?.alphaPct != null
-              ? <>Since our first trade, simply holding the S&amp;P 500 would have returned <b>{signedPct(o.spyReturnPct)}</b>. Your share returned <b className={tone(o.comparePct)}>{signedPct(o.comparePct)}</b>.</>
+              ? <>On invested capital since our first trade, the S&amp;P 500 returned <b>{signedPct(o.spyReturnPct)}</b> and your invested share returned <b className={tone(o.comparePct)}>{signedPct(o.comparePct)}</b>.</>
               : <>Results are compared with simply holding the S&amp;P 500 over the same days.</>}
         </div>
       </section>

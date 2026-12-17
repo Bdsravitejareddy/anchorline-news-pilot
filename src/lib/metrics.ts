@@ -238,7 +238,9 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   let comparePct: number | null = null, spyReturnPct: number | null = null;
   if (investedFrom && equity !== null) {
     const base = await equityAt(investedFrom);
-    comparePct = base ? (equity / base - 1) * 100 : null;
+    const totalWindowPct = base ? (equity / base - 1) * 100 : null;
+    // Compare invested capital return (excluding idle cash) against SPY so cash drag doesn't distort alpha.
+    comparePct = returnOnInvestedPct ?? totalWindowPct;
     spyReturnPct = await getSpyReturnPct(investedFrom).catch(() => null);
   }
   const rules = await getRules().catch(() => null);

@@ -275,7 +275,7 @@ export default function InsightsClient({ data, initialFamilyId = "all" }: { data
           label="Return vs SPY"
           value={data.alphaPct !== null ? signedPct(data.alphaPct) : "—"}
           tone={data.alphaPct !== null ? (tone(data.alphaPct) as "pos" | "neg" | "") : ""}
-          foot={data.alphaPct !== null ? `Pilot ${signedPct(data.comparePct)} · SPY ${signedPct(data.spyReturnPct)}` : "Starts with first filled trade"}
+          foot={data.alphaPct !== null ? `Invested ${signedPct(data.comparePct)} · SPY ${signedPct(data.spyReturnPct)}` : "Starts with first filled trade"}
         />
         <Kpi
           label="Completed trades"
