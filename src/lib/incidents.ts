@@ -227,7 +227,99 @@ export type IncidentRow = {
   id: number; code: string; where_: string; severity: Severity; title: string; what: string; root_cause: string;
   next_steps: string[]; detail: string; run_id: number | null; count: number; first_seen: string; last_seen: string; notified_at: string | null;
 };
+export type ResolvedIncident = IncidentRow & {
+  resolved: boolean;
+  resolvedAt: string | null;
+  resolvedNote: string | null;
+  occurrences: number;
+};
+
 export async function recentIncidents(hours = 72, limit = 50): Promise<IncidentRow[]> {
   return q<IncidentRow>(
     `SELECT * FROM incidents WHERE last_seen > now() - make_interval(hours => $1) ORDER BY (severity = 'critical') DESC, last_seen DESC LIMIT $2`, [hours, limit]);
+}
+
+/**
+ * Deduplicates recent incidents by `code` (so 20 identical 401s from one run collapse into one card)
+ * and checks live recovery signals (subsequent healthy snapshots, AI calls, emails, or ok runs)
+ * to automatically flag recovered alerts as `resolved: true`.
+ */
+export async function recentIncidentsWithStatus(hours = 72, limit = 50): Promise<ResolvedIncident[]> {
+  const [rows, recovery] = await Promise.all([
+    recentIncidents(hours, Math.max(limit * 4, 100)),
+    one<{ last_snap: string | null; last_ok_run: string | null; last_ai: string | null; last_email: string | null }>(
+      `SELECT
+        (SELECT max(taken_at) FROM equity_snapshots) AS last_snap,
+        (SELECT max(COALESCE(finished_at, started_at)) FROM runs WHERE status = 'ok') AS last_ok_run,
+        (SELECT max(created_at) FROM ai_usage) AS last_ai,
+        (SELECT max(received_at) FROM emails WHERE direction = 'out') AS last_email`,
+    ).catch(() => null),
+  ]);
+
+  // Group by code so the same outage doesn't repeat 10+ times across symbols.
+  const byCode = new Map<string, ResolvedIncident>();
+  for (const r of rows) {
+    const existing = byCode.get(r.code);
+    const cnt = Number(r.count) || 1;
+    if (!existing) {
+      byCode.set(r.code, { ...r, count: cnt, occurrences: cnt, resolved: false, resolvedAt: null, resolvedNote: null });
+    } else {
+      existing.count += cnt;
+      existing.occurrences += cnt;
+      if (Date.parse(String(r.last_seen)) > Date.parse(String(existing.last_seen))) {
+        existing.last_seen = r.last_seen;
+        existing.detail = r.detail;
+        existing.run_id = r.run_id;
+        existing.where_ = r.where_;
+      }
+      if (r.notified_at && !existing.notified_at) existing.notified_at = r.notified_at;
+    }
+  }
+
+  const ts = (v: unknown) => {
+    if (!v) return null;
+    const t = v instanceof Date ? v.getTime() : Date.parse(String(v));
+    return Number.isFinite(t) ? t : null;
+  };
+  const iso = (v: unknown) => {
+    const t = ts(v);
+    return t !== null ? new Date(t).toISOString() : null;
+  };
+
+  const snapTs = ts(recovery?.last_snap);
+  const runTs = ts(recovery?.last_ok_run);
+  const aiTs = ts(recovery?.last_ai);
+  const mailTs = ts(recovery?.last_email);
+
+  const list = [...byCode.values()].map(item => {
+    const seenTs = ts(item.last_seen) ?? 0;
+    if (/^(alpaca_|config_alpaca_keys)/.test(item.code)) {
+      const recTs = Math.max(snapTs ?? 0, runTs ?? 0);
+      if (recTs > seenTs) {
+        return { ...item, resolved: true, resolvedAt: iso(recTs), resolvedNote: "Broker connection recovered and subsequent runs succeeded." };
+      }
+    } else if (/^(ai_|config_gemini)/.test(item.code)) {
+      if (aiTs && aiTs > seenTs) {
+        return { ...item, resolved: true, resolvedAt: iso(aiTs), resolvedNote: "Subsequent AI calls succeeded." };
+      }
+    } else if (/^(gmail_|email_|config_gmail)/.test(item.code)) {
+      if (mailTs && mailTs > seenTs) {
+        return { ...item, resolved: true, resolvedAt: iso(mailTs), resolvedNote: "Subsequent emails sent successfully." };
+      }
+    } else if (/^(db_|config_database)/.test(item.code)) {
+      return { ...item, resolved: true, resolvedAt: new Date().toISOString(), resolvedNote: "Database connection is healthy." };
+    } else if (runTs && runTs > seenTs) {
+      return { ...item, resolved: true, resolvedAt: iso(runTs), resolvedNote: "Subsequent scheduled run completed cleanly." };
+    }
+    return item;
+  });
+
+  // Unresolved critical first, then unresolved warnings, then resolved.
+  list.sort((a, b) => {
+    if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
+    if (a.severity !== b.severity) return a.severity === "critical" ? -1 : 1;
+    return (ts(b.last_seen) ?? 0) - (ts(a.last_seen) ?? 0);
+  });
+
+  return list.slice(0, limit);
 }

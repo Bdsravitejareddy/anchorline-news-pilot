@@ -1,7 +1,7 @@
 import { q } from "../../lib/db";
 import { safe } from "../../lib/metrics";
 import { runWarningNote } from "../../lib/metrics-pages";
-import { explainError, recentIncidents, type IncidentRow } from "../../lib/incidents";
+import { explainError, recentIncidentsWithStatus, type ResolvedIncident } from "../../lib/incidents";
 import { Empty, PageHeader, Panel, Pill } from "../../components/ui";
 import { timeBoth } from "../../components/format";
 
@@ -20,18 +20,32 @@ const CHECKS: { label: string; ok: () => boolean; fix: string }[] = [
 
 type LastRun = { id: number; kind: string; status: string; started_at: string; error: string | null; log: unknown };
 
-function Incident({ i }: { i: IncidentRow }) {
+function Incident({ i }: { i: ResolvedIncident }) {
   return (
-    <li style={{ marginBottom: 18 }}>
+    <li style={{ marginBottom: 18, opacity: i.resolved ? 0.88 : 1 }}>
       <div style={{ marginBottom: 4 }}>
-        <Pill tone={i.severity === "critical" ? "neg" : "warn"}>{i.severity === "critical" ? "Needs attention" : "Warning"}</Pill>{" "}
+        {i.resolved
+          ? <Pill tone="pos">✓ Resolved</Pill>
+          : <Pill tone={i.severity === "critical" ? "neg" : "warn"}>{i.severity === "critical" ? "Needs attention" : "Warning"}</Pill>}{" "}
         <b>{i.title}</b>{i.count > 1 ? <span className="muted"> · {i.count} times</span> : null}
-        <span className="muted small"> · last {timeBoth(i.last_seen)}{i.notified_at ? " · alert emailed" : ""}</span>
+        <span className="muted small">
+          {" "}· last {timeBoth(i.last_seen)}
+          {i.resolved && i.resolvedAt ? ` · ✓ recovered ${timeBoth(i.resolvedAt)}` : ""}
+          {i.notified_at ? " · alert emailed" : ""}
+        </span>
       </div>
-      <div className="small"><b>What happened.</b> {i.what}</div>
-      <div className="small"><b>Why (root cause).</b> {i.root_cause}</div>
-      <div className="small"><b>What to do.</b></div>
-      <ol className="small" style={{ margin: "2px 0 4px 18px", padding: 0 }}>{i.next_steps.map((s, k) => <li key={k}>{s}</li>)}</ol>
+      {i.resolved ? (
+        <div className="small" style={{ color: "var(--pos)", marginBottom: 4 }}>
+          ✓ {i.resolvedNote ?? "Recovered automatically."}
+        </div>
+      ) : (
+        <>
+          <div className="small"><b>What happened.</b> {i.what}</div>
+          <div className="small"><b>Why (root cause).</b> {i.root_cause}</div>
+          <div className="small"><b>What to do.</b></div>
+          <ol className="small" style={{ margin: "2px 0 4px 18px", padding: 0 }}>{i.next_steps.map((s, k) => <li key={k}>{s}</li>)}</ol>
+        </>
+      )}
       <details className="small muted"><summary>Technical detail · {i.where_}{i.run_id ? ` · run #${i.run_id}` : ""}</summary><code style={{ whiteSpace: "pre-wrap" }}>{i.detail}</code></details>
     </li>
   );
@@ -39,7 +53,7 @@ function Incident({ i }: { i: IncidentRow }) {
 
 export default async function HealthPage() {
   const [inc, runs, backlog] = await Promise.all([
-    safe(() => recentIncidents(72, 50)),
+    safe(() => recentIncidentsWithStatus(72, 50)),
     safe(() => q<LastRun>(`SELECT DISTINCT ON (kind) id, kind, status, started_at, error, log FROM runs ORDER BY kind, started_at DESC`)),
     safe(() => q<{ unread: number; total24h: number }>(
       `SELECT count(*) FILTER (WHERE NOT analyzed)::int AS unread, count(*)::int AS total24h
@@ -47,7 +61,10 @@ export default async function HealthPage() {
     )),
   ]);
   const checks = CHECKS.map(c => ({ ...c, pass: c.ok() }));
-  const critical = (inc.data ?? []).filter(i => i.severity === "critical");
+  const allIncidents = inc.data ?? [];
+  const unresolvedCritical = allIncidents.filter(i => !i.resolved && i.severity === "critical");
+  const unresolvedWarn = allIncidents.filter(i => !i.resolved && i.severity !== "critical");
+  const resolvedCount = allIncidents.filter(i => i.resolved).length;
   const lastErr = (runs.data ?? []).filter(r => r.status === "error" || r.status === "timeout");
   const unreadNews = Number(backlog.data?.[0]?.unread ?? 0);
   const totalNews24h = Number(backlog.data?.[0]?.total24h ?? 0);
@@ -57,14 +74,16 @@ export default async function HealthPage() {
   return (
     <>
       <PageHeader title="System health"
-        sub="Every error the system hits is recorded here in plain language: what happened, why, and what to do. Critical problems are also emailed to the operator." />
+        sub="Every error the system hits is recorded here in plain language: what happened, why, and what to do. Resolved alerts are automatically marked with ✓ Resolved." />
       <Panel title="Status">
         <p style={{ marginTop: 0 }}>
-          {critical.length || checks.some(c => !c.pass)
-            ? <><Pill tone="neg">Needs attention</Pill> {critical.length ? `${critical.length} critical problem${critical.length > 1 ? "s" : ""} in the last 72 hours.` : ""} {checks.some(c => !c.pass) ? "Some configuration is missing." : ""}</>
-            : (inc.data ?? []).length
-              ? <><Pill tone="warn">Working, with warnings</Pill> Recent warnings are listed below; none stop the pilot.</>
-              : <><Pill tone="pos">Healthy</Pill> No errors in the last 72 hours.</>}
+          {unresolvedCritical.length || checks.some(c => !c.pass)
+            ? <><Pill tone="neg">Needs attention</Pill> {unresolvedCritical.length ? `${unresolvedCritical.length} active critical problem${unresolvedCritical.length > 1 ? "s" : ""}.` : ""} {checks.some(c => !c.pass) ? "Some configuration is missing." : ""}</>
+            : unresolvedWarn.length
+              ? <><Pill tone="warn">Working, with warnings</Pill> {unresolvedWarn.length} active warning{unresolvedWarn.length > 1 ? "s" : ""} below; none stop the pilot.</>
+              : resolvedCount > 0
+                ? <><Pill tone="pos">✓ Healthy</Pill> All {resolvedCount} recent alert{resolvedCount > 1 ? "s have" : " has"} been resolved.</>
+                : <><Pill tone="pos">✓ Healthy</Pill> No errors in the last 72 hours.</>}
         </p>
         <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
           {checks.map(c => <li key={c.label}>{c.pass ? "✓" : "✗"} {c.label}{c.pass ? "" : <span className="muted"> — {c.fix}</span>}</li>)}

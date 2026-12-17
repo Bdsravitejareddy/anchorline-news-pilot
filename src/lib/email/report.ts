@@ -2,7 +2,7 @@ import { q, one } from "../db";
 import { env, getRules, tradingLive, nyDate } from "../config";
 import type { Run } from "../runs";
 import { sendMail } from "./send";
-import { recentIncidents } from "../incidents";
+import { recentIncidentsWithStatus } from "../incidents";
 import { esc, istDate, num, pct, safeUrl, shortDay, signedUsd, toDate, usd, ymd, fmtTime } from "./util";
 import { explainShareImpact, shortCatalyst } from "./plain-impact";
 
@@ -255,18 +255,39 @@ export async function sendDailyReport(run: Run): Promise<void> {
     text.push("RULE CHANGES APPLIED", ...items.flatMap(i => [`- ${i.head}`, ...i.details.map(x => `    ${x}`)]), "");
   }
 
-  // ---- System health (errors in the last 24h, explained)
-  const incidents = await recentIncidents(24, 10).catch(() => []);
+  // ---- System health (errors in the last 24h, deduplicated & marked ✓ Resolved when recovered)
+  const incidents = await recentIncidentsWithStatus(24, 10).catch(() => []);
   if (incidents.length) {
-    const items = incidents.map(i => ({
-      head: `${i.severity === "critical" ? "Needs attention" : "Warning"}: ${i.title}${i.count > 1 ? ` (${i.count}×)` : ""}`,
-      body: [`What happened: ${i.what}`, `Why: ${i.root_cause}`, `What to do: ${i.next_steps.join(" ")}`],
-    }));
-    html.push(section("System health", list(items.map(i => `<b>${esc(i.head)}</b><br>${i.body.map(esc).join("<br>")}`))));
-    text.push("SYSTEM HEALTH", ...items.flatMap(i => [`- ${i.head}`, ...i.body.map(x => `    ${x}`)]), "");
+    const htmlItems = incidents.map(i => {
+      const cnt = i.count > 1 ? ` (${i.count}×)` : "";
+      if (i.resolved) {
+        return `<span style="display:inline-block;background:#ecfdf5;color:${C.pos};border:1px solid #a7f3d0;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:bold;">✓ RESOLVED</span> ` +
+          `<b>${esc(i.title)}${esc(cnt)}</b><br>` +
+          `<span style="color:${C.muted};">${esc(i.resolvedNote ?? "Recovered automatically.")}${i.resolvedAt ? ` Verified ${esc(fmtTime(toDate(i.resolvedAt) ?? now, "Asia/Kolkata", "IST"))}.` : ""}</span>`;
+      }
+      const badge = i.severity === "critical"
+        ? `<span style="display:inline-block;background:#fef2f2;color:${C.neg};border:1px solid #fecaca;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:bold;">NEEDS ATTENTION</span>`
+        : `<span style="display:inline-block;background:#fffbeb;color:#92400e;border:1px solid #fde68a;padding:1px 6px;border-radius:3px;font-size:11px;font-weight:bold;">WARNING</span>`;
+      return `${badge} <b>${esc(i.title)}${esc(cnt)}</b><br>` +
+        `What happened: ${esc(i.what)}<br>Why: ${esc(i.root_cause)}<br>What to do: ${esc(i.next_steps.join(" "))}`;
+    });
+    const textItems = incidents.flatMap(i => {
+      const cnt = i.count > 1 ? ` (${i.count}x)` : "";
+      if (i.resolved) {
+        return [`- [✓ RESOLVED] ${i.title}${cnt}: ${i.resolvedNote ?? "Recovered automatically."}`];
+      }
+      return [
+        `- [${i.severity === "critical" ? "NEEDS ATTENTION" : "WARNING"}] ${i.title}${cnt}`,
+        `    What happened: ${i.what}`,
+        `    Why: ${i.root_cause}`,
+        `    What to do: ${i.next_steps.join(" ")}`,
+      ];
+    });
+    html.push(section("System health", list(htmlItems)));
+    text.push("SYSTEM HEALTH", ...textItems, "");
   } else {
-    html.push(section("System health", para("No errors in the last 24 hours.")));
-    text.push("SYSTEM HEALTH", "- No errors in the last 24 hours.", "");
+    html.push(section("System health", para(`<span style="color:${C.pos};font-weight:bold;">✓ Healthy</span> — No errors in the last 24 hours.`)));
+    text.push("SYSTEM HEALTH", "- ✓ Healthy — No errors in the last 24 hours.", "");
   }
 
   // ---- Source trust
