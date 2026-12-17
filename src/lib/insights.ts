@@ -222,7 +222,7 @@ export type Dashboard = {
 };
 
 export async function getDashboard(): Promise<Dashboard> {
-  return cached("dashboard:main", 30_000, async () => {
+  return cached("dashboard:main", 10_000, async () => {
     const trades = await safe(() => getTrades());
     const [ov, series, positions, cycle, changes, trust, sources, cost] = await Promise.all([
       safe(() => getOverview(trades.data)), safe(() => getEquitySeries()), safe(() => alpaca.positions()), safe(() => getLatestCycleDay()),

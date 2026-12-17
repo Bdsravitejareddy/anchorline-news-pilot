@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, ScoreBar, Delta, Empty, tradeStatusTone } from "../../components/ui";
+import AutoRefresh from "../../components/AutoRefresh";
 import { safe, tradeStats, type Trade, type Decision } from "../../lib/metrics";
 import { getTradesPage, getMinScore, ideaOutcome, ideaCatalyst, parseIdeaLevels } from "../../lib/metrics-pages";
 import { getDashboard, shortText } from "../../lib/insights";
@@ -78,6 +79,7 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
+      <AutoRefresh intervalMs={15000} />
       <PageHeader
         title="Trades"
         sub="Every position the system opened, why it bought, and how it turned out versus simply holding the S&P 500 (SPY)."

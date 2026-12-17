@@ -93,6 +93,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
         });
         updateEquityInspector();
         updateEquityScoreboard();
+        updateHoldingsMarqueeInPlace();
         return;
       }
       holdingsKey = key;
@@ -666,7 +667,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
     }
 
     loadHoldings();
-    setInterval(loadHoldings, 30000);
+    setInterval(loadHoldings, 10000);
 
     function showToast(msg) {
       const container = document.getElementById('toast-container');

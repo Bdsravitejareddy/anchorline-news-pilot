@@ -4,6 +4,7 @@ import { safe } from "../lib/metrics";
 import { buildInsights, getDashboard, nextRuns, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../lib/insights";
 import EquityChart from "../components/EquityChart";
 import StockMovement from "../components/StockMovement";
+import AutoRefresh from "../components/AutoRefresh";
 import { Delta, Empty, Insight, Insights, Kpi, Kpis, PageHeader, Panel, Pill, tradeStatusTone } from "../components/ui";
 import { money, pct, signedMoney, signedPct, timeIST, timeNY, tone, ymd } from "../components/format";
 
@@ -51,6 +52,7 @@ export default async function Overview() {
   const insights = buildInsights(d, 5);
   return (
     <>
+      <AutoRefresh intervalMs={15000} />
       <PageHeader
         title="Overview"
         sub={statusSentence(d)}
