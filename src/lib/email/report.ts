@@ -4,6 +4,7 @@ import type { Run } from "../runs";
 import { sendMail } from "./send";
 import { recentIncidents } from "../incidents";
 import { esc, istDate, num, pct, safeUrl, shortDay, signedUsd, toDate, usd, ymd, fmtTime } from "./util";
+import { explainShareImpact, shortCatalyst } from "./plain-impact";
 
 const START_CAPITAL = 100_000;
 const TRADE_TARGET = 20;
@@ -179,20 +180,19 @@ export async function sendDailyReport(run: Run): Promise<void> {
   // ---- Bought
   const newsLinks = (ids: number[] | null) => (ids || []).map(id => newsById.get(id)).filter((n): n is NewsRow => !!n);
   if (buys.length) {
-    html.push(section(`Bought ${sinceLabel}`, table(["Stock", "Qty @ entry", "Catalyst & reason", "News"], buys.map(b => {
-      const links = newsLinks(b.news_ids).slice(0, 3);
+    html.push(section(`Bought ${sinceLabel}`, table(["Stock", "Qty @ entry", "News", "What it means for the share"], buys.map(b => {
+      const link = newsLinks(b.news_ids)[0];
+      const u = link ? safeUrl(link.url) : null;
       return [
         `<b>${esc(b.symbol)}</b>${b.status === "pending" ? `<br><span style="color:${C.muted};font-size:12px;">queued for open</span>` : ""}`,
         `${esc(b.qty)} @ ${b.entry_price !== null ? esc(usd(b.entry_price)) : "market"}${b.deadline_date ? `<br><span style="color:${C.muted};font-size:12px;">sell by ${esc(ymd(b.deadline_date))}</span>` : ""}`,
-        `<b>${esc(trunc(b.catalyst, 160))}</b><br>${esc(trunc(b.reason, 400))}`,
-        links.length ? links.map(n => { const u = safeUrl(n.url); return u ? `<a href="${esc(u)}" style="color:${C.accent};">${esc(trunc(n.headline, 70))}</a>` : esc(trunc(n.headline, 70)); }).join("<br>") : "–",
+        `${esc(shortCatalyst(b.catalyst, 90))}${link ? `<br>${u ? `<a href="${esc(u)}" style="color:${C.accent};font-size:12px;">Read source</a>` : `<span style="color:${C.muted};font-size:12px;">${esc(trunc(link.headline, 60))}</span>`}` : ""}`,
+        esc(explainShareImpact(b.catalyst)),
       ];
     }))));
     text.push(`BOUGHT ${sinceLabel.toUpperCase()}`);
     for (const b of buys) {
-      text.push(`- ${b.symbol} ${b.qty} @ ${b.entry_price !== null ? usd(b.entry_price) : "market"}${b.status === "pending" ? " (queued for open)" : ""}${b.deadline_date ? `, sell by ${ymd(b.deadline_date)}` : ""}`,
-        `  Catalyst: ${trunc(b.catalyst, 200)}`, `  Reason: ${trunc(b.reason, 400)}`,
-        ...newsLinks(b.news_ids).slice(0, 3).map(n => `  News: ${n.headline} ${safeUrl(n.url) ?? ""}`));
+      text.push(`- ${b.symbol} ${b.qty} @ ${b.entry_price !== null ? usd(b.entry_price) : "market"}${b.status === "pending" ? " (queued)" : ""}${b.deadline_date ? `, sell by ${ymd(b.deadline_date)}` : ""}: ${shortCatalyst(b.catalyst, 90)} — ${explainShareImpact(b.catalyst)}`);
     }
     text.push("");
   }
