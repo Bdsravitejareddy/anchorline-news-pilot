@@ -4,6 +4,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { AllPages, PrimaryNav } from "../components/Nav";
 import ThemeToggle from "../components/ThemeToggle";
+import TutorialDeck from "../components/TutorialDeck";
 import { tradingLive, env, nyDate } from "../lib/config";
 import "./globals.css";
 
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="pilot-brand">Anchorline<small>PAPER TRADING</small></Link>
           <PrimaryNav />
           <div className="pilot-actions">
+            <TutorialDeck />
             <ThemeToggle />
             <AllPages />
           </div>
