@@ -3,6 +3,7 @@ import { PageHeader, Panel, Kpi, Kpis, Insight, Insights, Pill, Empty } from "..
 import { q } from "../../lib/db";
 import { safe } from "../../lib/metrics";
 import { getCostsPage } from "../../lib/metrics-pages";
+import { DAILY_AI_BUDGET_USD } from "../../lib/gemini";
 import { moneyPrecise, integer, ymd } from "../../components/format";
 import DailyCostChart from "../../components/charts/DailyCostChart";
 
@@ -53,7 +54,13 @@ export default async function CostsPage() {
 
       <Kpis>
         <Kpi label="Total AI cost" value={moneyPrecise(d.total)} foot={`${integer(d.calls)} calls`} />
-        <Kpi label="Cost today" value={moneyPrecise(d.today)} foot="New York day" />
+        <Kpi
+          label="Cost today"
+          value={moneyPrecise(d.today)}
+          meter={Math.min(100, (d.today / DAILY_AI_BUDGET_USD) * 100)}
+          tone={d.today >= DAILY_AI_BUDGET_USD ? "warn" : ""}
+          foot={`Hard cap $${DAILY_AI_BUDGET_USD.toFixed(2)} / day (NY)`}
+        />
         <Kpi label="Avg per weekday" value={perDay !== null ? moneyPrecise(perDay) : "—"} foot={`${d.tradingDays} weekday${d.tradingDays === 1 ? "" : "s"} with activity`} />
         <Kpi label="Per completed trade" value={perTrade !== null ? moneyPrecise(perTrade) : "—"} foot={d.completedTrades ? `${d.completedTrades} completed` : "no completed trades yet"} />
         <Kpi label="Tokens used" value={tok(d.tokens)} foot={d.models.join(", ") || "—"} />

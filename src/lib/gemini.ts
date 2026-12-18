@@ -15,6 +15,8 @@ let nextKey = 0;
 
 type GenParams = Parameters<GoogleGenAI["models"]["generateContent"]>[0];
 export const DEFAULT_AI_TIMEOUT_MS = 90_000;
+/** Hard daily AI spend cap (New York day). Prevents runaway Gemini spend; exits/reconciliation still run. */
+export const DAILY_AI_BUDGET_USD = Number(process.env.DAILY_AI_BUDGET_USD || 1.0);
 
 /** One call with a hard time limit: a hung request is aborted instead of holding the whole run until the host kills it. */
 async function callWithTimeout(key: string, params: GenParams, ms: number) {
@@ -55,8 +57,19 @@ async function generate(params: GenParams, timeoutMs = DEFAULT_AI_TIMEOUT_MS) {
   throw last ?? new Error(`Gemini call timed out after ${Math.round(timeoutMs / 1000)}s`);
 }
 
-/** Ask Gemini for JSON. Records token usage + cost in ai_usage. Throws on unparsable output or after `timeoutMs` (default 90s). */
+/** Ask Gemini for JSON. Enforces DAILY_AI_BUDGET_USD ($1/day), records token usage + cost in ai_usage. */
 export async function askJson<T>(opts: { purpose: string; runId?: number | null; system: string; prompt: string; temperature?: number; timeoutMs?: number }): Promise<T> {
+  if (DAILY_AI_BUDGET_USD > 0) {
+    const spentRows = await q<{ spent: number }>(
+      `SELECT COALESCE(sum(cost_usd), 0)::float8 AS spent
+         FROM ai_usage
+        WHERE (created_at AT TIME ZONE 'America/New_York')::date = (now() AT TIME ZONE 'America/New_York')::date`,
+    ).catch(() => [{ spent: 0 }]);
+    const spentToday = Number(spentRows[0]?.spent ?? 0);
+    if (spentToday >= DAILY_AI_BUDGET_USD) {
+      throw new Error(`Daily AI budget cap reached ($${spentToday.toFixed(4)} / $${DAILY_AI_BUDGET_USD.toFixed(2)} today)`);
+    }
+  }
   const res = await generate({
     model: model(),
     contents: opts.prompt,
