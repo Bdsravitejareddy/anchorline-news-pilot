@@ -5,8 +5,8 @@ import { alpaca, type Position } from "./alpaca";
 import { cached } from "./cache";
 import { env, nyDate } from "./config";
 import {
-  getEquitySeries, getOverview, getRuleChanges, getSources, getTrades, getTrustHistory, safe,
-  STARTING_CAPITAL, TARGET_TRADES, type EquitySeries, type Overview, type RuleChange, type Source, type Trade, type TrustChange,
+  computeDailyRealized, getEquitySeries, getOverview, getRuleChanges, getSources, getTrades, getTrustHistory, safe,
+  STARTING_CAPITAL, TARGET_TRADES, type DailyRealizedBar, type EquitySeries, type Overview, type RuleChange, type Source, type Trade, type TrustChange,
 } from "./metrics";
 
 export type Tone = "pos" | "neg" | "warn" | "info" | "accent" | "muted" | "";
@@ -207,6 +207,7 @@ export type Dashboard = {
   trades: Trade[];
   tradesError: string | null;
   series: EquitySeries | null;
+  dailyRealized: DailyRealizedBar[];
   open: OpenRow[];
   cycle: CycleDay | null;
   ruleChanges: RuleChange[];
@@ -229,6 +230,7 @@ export async function getDashboard(): Promise<Dashboard> {
     const lr = o?.lastRun;
     return {
       overview: o, trades: trades.data ?? [], tradesError: trades.error, series: series.data,
+      dailyRealized: computeDailyRealized(trades.data ?? []),
       open: openRows(trades.data ?? [], positions.data, o?.equity ?? null),
       cycle: cycle.data, ruleChanges: changes.data ?? [],
       trust: (trust.data ?? []).map(t => ({ ...t, name: names.get(t.source_key) ?? t.source_key })),

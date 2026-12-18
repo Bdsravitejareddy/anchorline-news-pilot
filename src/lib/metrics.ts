@@ -148,10 +148,35 @@ export async function getEquitySeries(): Promise<EquitySeries> {
 }
 
 // ---------------------------------------------------------------- overview
+export type DailyRealizedBar = { date: string; pnl: number; trades: number; wins: number };
+
+export function computeDailyRealized(trades: Trade[]): DailyRealizedBar[] {
+  const byDay = new Map<string, { pnl: number; trades: number; wins: number }>();
+  for (const t of trades) {
+    if (t.status !== "closed" || t.pnl === null) continue;
+    const ts = t.exit_at ?? t.entry_at ?? t.created_at;
+    const day = ts ? nyDate(new Date(ts)) : null;
+    if (!day) continue;
+    const cur = byDay.get(day) ?? { pnl: 0, trades: 0, wins: 0 };
+    cur.pnl += t.pnl;
+    cur.trades += 1;
+    if (t.pnl > 0) cur.wins += 1;
+    byDay.set(day, cur);
+  }
+  return [...byDay.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, v]) => ({ date, pnl: Math.round(v.pnl * 100) / 100, trades: v.trades, wins: v.wins }));
+}
+
 export type Overview = {
   equity: number | null; cash: number | null; positionsValue: number | null; cashPct: number | null;
   equitySource: "alpaca" | "snapshot" | null;
   totalReturnPct: number | null; pnl: number | null;
+  /** Today's equity gain/loss (Alpaca equity - last_equity) and today's realised P&L. */
+  dailyPnl: number | null;
+  dailyReturnPct: number | null;
+  todayRealizedPnl: number;
+  todayClosedCount: number;
   /** Capital deployed into trades (held cost basis + closed cost basis) and return on that invested amount. */
   investedCapital: number | null;
   activeInvested: number | null;
@@ -173,13 +198,13 @@ export type Overview = {
 
 export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   const warnings: string[] = [];
-  let equity: number | null = null, cash: number | null = null, positionsValue: number | null = null;
+  let equity: number | null = null, cash: number | null = null, positionsValue: number | null = null, lastEquity: number | null = null;
   let equitySource: Overview["equitySource"] = null, openPositions: number | null = null;
   let alpacaPos: Awaited<ReturnType<typeof alpaca.positions>> | null = null;
 
   try {
     const a = await alpaca.account();
-    equity = num(a.equity); cash = num(a.cash);
+    equity = num(a.equity); cash = num(a.cash); lastEquity = num(a.last_equity);
     if (equity !== null && cash !== null) positionsValue = equity - cash;
     equitySource = "alpaca";
     try {
@@ -248,9 +273,17 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   const lastRun = (await getRuns(1).catch(() => []))[0] ?? null;
 
   const start = env.pilotStart(), end = env.pilotEnd(), today = nyDate();
+  const dailyBars = computeDailyRealized(tradeList);
+  const todayBar = dailyBars.find(b => b.date === today);
+  const todayRealizedPnl = todayBar?.pnl ?? 0;
+  const todayClosedCount = todayBar?.trades ?? 0;
+  const dailyPnl = equity !== null && lastEquity !== null ? Math.round((equity - lastEquity) * 100) / 100 : (todayClosedCount > 0 ? todayRealizedPnl : null);
+  const dailyReturnPct = dailyPnl !== null && lastEquity && lastEquity > 0 ? (dailyPnl / lastEquity) * 100 : null;
+
   return {
     equity, cash, positionsValue, cashPct: equity && cash !== null ? (cash / equity) * 100 : null, equitySource,
     totalReturnPct, pnl,
+    dailyPnl, dailyReturnPct, todayRealizedPnl, todayClosedCount,
     investedCapital, activeInvested, unrealizedPnl, returnOnInvestedPct, activeReturnPct,
     investedFrom, comparePct, spyReturnPct,
     alphaPct: comparePct !== null && spyReturnPct !== null ? comparePct - spyReturnPct : null,

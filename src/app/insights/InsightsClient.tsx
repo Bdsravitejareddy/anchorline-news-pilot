@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import EquityChart, { type ChartPoint } from "@/components/EquityChart";
+import DailyRealizedChart, { type DailyRealizedPoint } from "@/components/DailyRealizedChart";
 import { Delta, Kpi, Kpis, Panel, Pill } from "@/components/ui";
 import { money, pct, signedMoney, signedPct, tone } from "@/components/format";
 
@@ -22,10 +23,14 @@ export type InsightsPayload = {
   cash: number | null;
   cashPct: number | null;
   pnl: number | null;
+  dailyPnl: number | null;
+  todayRealizedPnl: number;
+  todayClosedCount: number;
   totalReturnPct: number | null;
   investedCapital: number | null;
   activeInvested: number | null;
   returnOnInvestedPct: number | null;
+  dailyRealized: DailyRealizedPoint[];
   alphaPct: number | null;
   comparePct: number | null;
   spyReturnPct: number | null;
@@ -263,6 +268,12 @@ export default function InsightsClient({ data, initialFamilyId = "all" }: { data
           foot={gainVal !== null ? <><Delta n={gainVal}>{signedMoney(gainVal, Boolean(fam))}</Delta><span>({signedPct(data.totalReturnPct)}) vs {money(startVal)}</span></> : `Started at ${money(startVal)}`}
         />
         <Kpi
+          label="Daily gain"
+          value={data.dailyPnl !== null ? signedMoney(data.dailyPnl * scale, true) : "—"}
+          tone={data.dailyPnl !== null ? (tone(data.dailyPnl) as "pos" | "neg" | "") : ""}
+          foot={data.todayClosedCount > 0 ? `${signedMoney(data.todayRealizedPnl * scale, true)} realised today (${data.todayClosedCount} closed)` : "Today vs prior close"}
+        />
+        <Kpi
           label="Gain on invested"
           value={data.returnOnInvestedPct !== null ? signedPct(data.returnOnInvestedPct) : "—"}
           tone={data.returnOnInvestedPct !== null ? (tone(data.returnOnInvestedPct) as "pos" | "neg" | "") : ""}
@@ -314,6 +325,15 @@ export default function InsightsClient({ data, initialFamilyId = "all" }: { data
           height={310}
           label={fam ? fam.name : "Portfolio"}
         />
+      </Panel>
+
+      {/* Daily Net Realised Bar Chart */}
+      <Panel
+        title={fam ? `${fam.name} — daily net realised` : "Daily net realised P&L"}
+        sub={`Closed-trade gains and losses by New York trading day${fam ? ` (scaled to ${fam.share_pct}%)` : ""}`}
+        action={<Link href="/trades?status=closed">Completed trades →</Link>}
+      >
+        <DailyRealizedChart data={data.dailyRealized} scale={scale} height={230} />
       </Panel>
 
       {/* 10-Point Plain-English Summary */}

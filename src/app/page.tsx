@@ -3,6 +3,7 @@ import { q } from "../lib/db";
 import { safe } from "../lib/metrics";
 import { buildInsights, getDashboard, nextRuns, statusSentence, STARTING_CAPITAL, TARGET_TRADES, type Dashboard } from "../lib/insights";
 import EquityChart from "../components/EquityChart";
+import DailyRealizedChart from "../components/DailyRealizedChart";
 import StockMovement from "../components/StockMovement";
 import AutoRefresh from "../components/AutoRefresh";
 import { Delta, Empty, Insight, Insights, Kpi, Kpis, PageHeader, Panel, Pill, tradeStatusTone } from "../components/ui";
@@ -91,6 +92,12 @@ export default async function Overview() {
         </Panel>
         <NextUp d={d} />
       </div>
+
+      <div className="ov-row">
+        <Panel title="Daily net realised" sub="Closed-trade profit and loss grouped by New York trading day" action={<Link href="/trades?status=closed">Completed trades →</Link>}>
+          <DailyRealizedChart data={d.dailyRealized} height={230} />
+        </Panel>
+      </div>
     </>
   );
 }
@@ -168,6 +175,12 @@ function KpiRow({ d }: { d: Dashboard }) {
     <Kpis>
       <Kpi label="Portfolio value" value={money(o?.equity)}
         foot={o?.pnl != null ? <><Delta n={o.pnl}>{signedMoney(o.pnl)}</Delta><span>({signedPct(o.totalReturnPct)}) on $100k total</span></> : "Broker not connected"} />
+      <Kpi label="Daily gain" value={o?.dailyPnl != null ? signedMoney(o.dailyPnl, true) : "—"}
+        tone={o?.dailyPnl != null ? (tone(o.dailyPnl) as "pos" | "neg" | "") : ""}
+        foot={o?.todayClosedCount
+          ? <><Delta n={o.todayRealizedPnl}>{signedMoney(o.todayRealizedPnl, true)}</Delta><span>realised ({o.todayClosedCount} closed today)</span></>
+          : o?.dailyReturnPct != null ? <span>{signedPct(o.dailyReturnPct)} today</span> : "No change recorded today"}
+        hint="Today's equity change (realised + unrealised) vs prior trading day's close" />
       <Kpi label="Gain on invested" value={o?.returnOnInvestedPct != null ? signedPct(o.returnOnInvestedPct) : "—"}
         tone={o?.returnOnInvestedPct != null ? (tone(o.returnOnInvestedPct) as "pos" | "neg" | "") : ""}
         foot={o?.investedCapital != null
