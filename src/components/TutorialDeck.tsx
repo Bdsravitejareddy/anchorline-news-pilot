@@ -92,6 +92,12 @@ export default function TutorialDeck() {
 
   useEffect(() => {
     setMounted(true);
+    // Eagerly preload and decode all tutorial slides into browser cache for 0ms switching.
+    for (const s of SLIDES) {
+      const img = new Image();
+      img.src = s.image;
+      if (typeof img.decode === "function") img.decode().catch(() => {});
+    }
     try {
       if (!localStorage.getItem(STORAGE_KEY)) {
         setOpen(true);
@@ -226,27 +232,32 @@ export default function TutorialDeck() {
             </h2>
             <p style={{ margin: "0 0 14px", fontSize: 13, lineHeight: 1.45, color: "#A3A3A3" }}>{slide.subtitle}</p>
 
-            {/* Illustrated visual slide */}
+            {/* Illustrated visual slide — all 5 stay mounted for 0ms instant switching */}
             <div
               style={{
                 border: "1px solid #242424",
                 background: "#000000",
                 marginBottom: 14,
                 overflow: "hidden",
+                aspectRatio: "16 / 9",
               }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={slide.image}
-                alt={slide.imageAlt}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  height: "auto",
-                  aspectRatio: "16 / 9",
-                  objectFit: "cover",
-                }}
-              />
+              {SLIDES.map((s, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={s.id}
+                  src={s.image}
+                  alt={s.imageAlt}
+                  loading="eager"
+                  decoding="sync"
+                  style={{
+                    display: i === idx ? "block" : "none",
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              ))}
             </div>
 
             {/* Plain-English key points */}
