@@ -569,53 +569,67 @@ function isLightMode(){return document.documentElement.classList.contains("light
           eqCtx.stroke();
           eqCtx.restore();
 
+          const isSold = eq.statusLabel === 'SOLD TODAY';
+          const circleR = 20;
+
           if (isFlying) {
             // Subtle Ascending Contrails / Wind Streaks
+            const topOff = isSold ? circleR + 2 : 14;
             eqCtx.save();
             eqCtx.strokeStyle = accent;
             eqCtx.globalAlpha = 0.35;
             eqCtx.lineWidth = 1;
             eqCtx.beginPath();
-            eqCtx.moveTo(sx - 6, sy + 14);
-            eqCtx.lineTo(sx - 6, sy + 24 + Math.min(18, eq.pct * 3));
-            eqCtx.moveTo(sx + 6, sy + 14);
-            eqCtx.lineTo(sx + 6, sy + 22 + Math.min(14, eq.pct * 2.5));
+            eqCtx.moveTo(sx - 6, sy + topOff);
+            eqCtx.lineTo(sx - 6, sy + topOff + 10 + Math.min(18, eq.pct * 3));
+            eqCtx.moveTo(sx + 6, sy + topOff);
+            eqCtx.lineTo(sx + 6, sy + topOff + 8 + Math.min(14, eq.pct * 2.5));
             eqCtx.stroke();
             eqCtx.restore();
 
             // Minimalist Geometric Glider Wings above badge
             const wingSpan = 16 + Math.min(10, eq.pct * 1.4);
             const wingFlap = Math.sin(t * 5 + eq.phase) * 2.5;
+            const wingBase = isSold ? sy - circleR - 3 : sy - 11;
+            const wingPeak = isSold ? sy - circleR - 10 : sy - 18;
             eqCtx.save();
             eqCtx.strokeStyle = isSelected || isHovered ? ink : accent;
             eqCtx.lineWidth = 1.5;
             eqCtx.beginPath();
-            eqCtx.moveTo(sx - wingSpan, sy - 11 + wingFlap);
-            eqCtx.lineTo(sx, sy - 18);
-            eqCtx.lineTo(sx + wingSpan, sy - 11 + wingFlap);
+            eqCtx.moveTo(sx - wingSpan, wingBase + wingFlap);
+            eqCtx.lineTo(sx, wingPeak);
+            eqCtx.lineTo(sx + wingSpan, wingBase + wingFlap);
             eqCtx.stroke();
             eqCtx.restore();
           } else {
             // Downward Anchor / Sinking Chevron below badge
+            const chevTop = isSold ? sy + circleR + 3 : sy + 14;
             eqCtx.save();
             eqCtx.strokeStyle = isSelected || isHovered ? ink : accent;
             eqCtx.lineWidth = 1.3;
             eqCtx.beginPath();
-            eqCtx.moveTo(sx - 8, sy + 14);
-            eqCtx.lineTo(sx, sy + 20);
-            eqCtx.lineTo(sx + 8, sy + 14);
+            eqCtx.moveTo(sx - 8, chevTop);
+            eqCtx.lineTo(sx, chevTop + 6);
+            eqCtx.lineTo(sx + 8, chevTop);
             eqCtx.stroke();
             eqCtx.restore();
           }
 
-          // Crisp Architectural Ticker Badge (green in gain, red in loss, grey when flat)
-          const badgeW = 54;
-          const badgeH = 22;
+          // Sold stocks = circles; Held / Queued stocks = regular architectural squares/rectangles
           eqCtx.fillStyle = badgeFill;
-          eqCtx.fillRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
           eqCtx.strokeStyle = isSelected || isHovered ? ink : accent;
           eqCtx.lineWidth = isSelected || isHovered ? 2 : 1.5;
-          eqCtx.strokeRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
+          if (isSold) {
+            eqCtx.beginPath();
+            eqCtx.arc(sx, sy, circleR, 0, Math.PI * 2);
+            eqCtx.fill();
+            eqCtx.stroke();
+          } else {
+            const badgeW = 54;
+            const badgeH = 22;
+            eqCtx.fillRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
+            eqCtx.strokeRect(sx - badgeW / 2, sy - badgeH / 2, badgeW, badgeH);
+          }
 
           // Ticker Label
           eqCtx.fillStyle = isSelected ? bg : ink;
@@ -627,7 +641,7 @@ function isLightMode(){return document.documentElement.classList.contains("light
           eqCtx.fillStyle = accent;
           eqCtx.font = 'bold 9px "JetBrains Mono", monospace';
           const pctText = (eq.pct >= 0 ? '+' : '') + eq.pct.toFixed(1) + '%';
-          eqCtx.fillText(pctText, sx, isFlying ? sy - 23 : sy + 31);
+          eqCtx.fillText(pctText, sx, isFlying ? (isSold ? sy - circleR - 14 : sy - 23) : (isSold ? sy + circleR + 18 : sy + 31));
         });
 
         // 8. Hover Tooltip

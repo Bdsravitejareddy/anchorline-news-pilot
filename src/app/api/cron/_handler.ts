@@ -43,7 +43,7 @@ export function slotStartInstant(date: string, hm: string): Date {
 export async function dueSlot(now = new Date()) {
   const c = nyClock(now);
   if (c.weekday === 0 || c.weekday === 6) return null;
-  if (c.date < env.pilotStart() || c.date > env.pilotEnd()) return null;
+  if (c.date < env.pilotStart()) return null;
   for (const s of SLOTS) {
     if (c.hm < s.start || c.hm >= s.end) continue;
     if (!(await Run.slotTaken(s.kind, slotStartInstant(c.date, s.start)))) return s;

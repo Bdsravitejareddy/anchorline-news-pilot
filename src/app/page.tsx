@@ -134,9 +134,9 @@ function TodaysReport({ d, report }: { d: Dashboard; report: LatestReport | null
           <span className="tr-stat-s">{todayPending.length ? `Queued for open: ${todayPending.map(t => t.symbol).join(", ")}` : "See Trades for full order history"}</span>
         </div>
         <div className="tr-stat">
-          <span className="tr-stat-l">Pilot Progress</span>
-          <strong className="tr-stat-v">{s?.closed ?? 0} / {TARGET_TRADES} completed</strong>
-          <span className="tr-stat-s">Day {d.clock.dayNumber ?? "—"} of {d.clock.totalDays} · {d.clock.tradingDaysLeft} trading day{d.clock.tradingDaysLeft === 1 ? "" : "s"} left</span>
+          <span className="tr-stat-l">Trading Progress</span>
+          <strong className="tr-stat-v">{s?.closed ?? 0} completed</strong>
+          <span className="tr-stat-s">Trading day {d.clock.dayNumber ?? 1} · Continuous live mode</span>
         </div>
         <div className="tr-stat">
           <span className="tr-stat-l">Cash / AI Spend</span>
@@ -178,8 +178,8 @@ function KpiRow({ d }: { d: Dashboard }) {
         foot={o?.alphaPct != null ? <span>On invested: you {signedPct(o.comparePct)} · SPY {signedPct(o.spyReturnPct)}</span>
           : <span>{before ? `Starts ${ymd(d.clock.start)}` : o?.investedFrom == null ? "Not invested yet — no trades placed" : "SPY data unavailable"}</span>}
         hint="Alpha: return on invested capital minus S&P 500 (SPY) return over the same window (excludes idle cash)" />
-      <Kpi label="Completed trades" value={<>{closed}<span className="ov-of"> / {TARGET_TRADES}</span></>} meter={(closed / TARGET_TRADES) * 100}
-        foot={d.clock.phase === "after" ? "Pilot finished" : `${d.clock.tradingDaysLeft} trading day${d.clock.tradingDaysLeft === 1 ? "" : "s"} left`} />
+      <Kpi label="Completed trades" value={closed}
+        foot={`Trading day ${d.clock.dayNumber ?? 1} · Continuous mode`} />
       <Kpi label="Win rate" value={s?.winRate != null ? pct(s.winRate * 100, 0) : "—"}
         foot={s && s.closed ? `${s.wins} of ${s.closed} closed trades profitable` : "No closed trades yet"} />
       <Kpi label="Cash" value={pct(o?.cashPct, 1)} tone={cashLow ? "warn" : ""} meter={o?.cashPct ?? null} meterTone={cashLow ? "warn" : undefined}

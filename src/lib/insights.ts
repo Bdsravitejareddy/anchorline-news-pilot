@@ -54,15 +54,11 @@ export type PilotClock = {
 };
 export function pilotClock(now = new Date()): PilotClock {
   const today = nyDate(now), start = env.pilotStart(), end = env.pilotEnd();
-  const phase = today < start ? "before" : today > end ? "after" : "during";
-  const totalDays = weekdaysBetween(start, end);
-  // Today still counts as a trading day until the exit run (19:30 UTC) has passed.
-  const afterExit = now.getUTCHours() * 60 + now.getUTCMinutes() > 19 * 60 + 45;
-  const from = phase === "before" ? start : afterExit ? addDays(today, 1) : today;
+  const phase = today < start ? "before" : "during";
   return {
-    today, start, end, phase, totalDays,
+    today, start, end, phase, totalDays: 0,
     dayNumber: phase === "during" ? weekdaysBetween(start, today) : null,
-    tradingDaysLeft: phase === "after" ? 0 : weekdaysBetween(from, end),
+    tradingDaysLeft: 999,
     daysUntilStart: phase === "before" ? Math.round((Date.parse(`${start}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 864e5) : 0,
   };
 }
@@ -256,7 +252,7 @@ export function statusSentence(d: Dashboard): string {
   else if (clock.phase === "before")
     s = `Dry run — the pilot starts ${dayLabel(clock.start)}${clock.daysUntilStart > 0 ? ` (in ${plural(clock.daysUntilStart, "day")})` : ""}. The system runs on schedule but places no orders.`;
   else if (clock.phase === "after") s = `The pilot finished on ${dayLabel(clock.end)}.`;
-  else s = `Trading day ${clock.dayNumber} of ${clock.totalDays} · ${queued} queued · ${held} held · ${closed} closed · ${plural(clock.tradingDaysLeft, "trading day")} left.`;
+  else s = `Continuous live paper trading · Day ${clock.dayNumber ?? 1} · ${queued} queued · ${held} held · ${closed} closed.`;
   if (!d.overview && !d.trades.length) s = "Live data isn't connected yet — numbers will appear once the database and broker are reachable.";
   return s;
 }

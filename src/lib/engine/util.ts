@@ -87,22 +87,15 @@ export function deadlineFromCalendar(tradingDays: string[], entryDate: string, m
   return days[Math.min(idx, days.length - 1)] ?? null;
 }
 
-/** Deadline for a position entered on `entryDate` (or the next session if that's not a trading day), clamped to pilot end. */
+/** Deadline for a position entered on `entryDate` (or the next session if that's not a trading day). */
 export async function computeDeadline(entryDate: string, maxHold: number): Promise<string> {
   const cal = await alpaca.calendar(entryDate, addDays(entryDate, 14));
-  const d = deadlineFromCalendar(cal.map(c => c.date), entryDate, maxHold) ?? entryDate;
-  const end = env.pilotEnd();
-  // Clamp to the pilot's last day, but only when we're inside the pilot (dry runs before it keep real math).
-  return entryDate <= end && d > end ? end : d;
+  return deadlineFromCalendar(cal.map(c => c.date), entryDate, maxHold) ?? entryDate;
 }
 
-/** Trading days from today (inclusive) through pilot end. */
-export async function tradingDaysLeft(today = nyDate()): Promise<number> {
-  const end = env.pilotEnd();
-  if (today > end) return 0;
-  const start = today < env.pilotStart() ? env.pilotStart() : today;
-  const cal = await alpaca.calendar(start, end);
-  return cal.length;
+/** Continuous trading mode: always returns a positive horizon so pacing never halts. */
+export async function tradingDaysLeft(_today = nyDate()): Promise<number> {
+  return 999;
 }
 
 /** Source trust: every source starts at 1 (no track record); learning from closed trades moves it between 0 and 2. */

@@ -255,7 +255,7 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
     investedFrom, comparePct, spyReturnPct,
     alphaPct: comparePct !== null && spyReturnPct !== null ? comparePct - spyReturnPct : null,
     openPositions, stats, rules, lastRun,
-    pilot: { start, end, today, live: tradingLive(today), phase: today < start ? "before" : today > end ? "after" : "during" },
+    pilot: { start, end, today, live: tradingLive(today), phase: today < start ? "before" : "during" },
     warnings,
   };
 }

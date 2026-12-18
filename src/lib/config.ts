@@ -59,7 +59,8 @@ export const env = {
     return prod ? `https://${prod}` : "";
   },
   pilotStart: () => process.env.PILOT_START || "2026-12-14",
-  pilotEnd: () => process.env.PILOT_END || "2026-12-18",
+  // Continuous trading mode: no fixed end date (kept far in future for any legacy date displays).
+  pilotEnd: () => "2099-12-31",
   forceTrading: () => process.env.FORCE_TRADING === "true",
   secUserAgent: () => process.env.SEC_USER_AGENT || "AnchorlinePilot ops@example.com",
 };
@@ -69,10 +70,11 @@ export function nyDate(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(d);
 }
 
-/** True when orders may actually be placed (inside the pilot window or FORCE_TRADING). */
+/** True when orders may actually be placed (continuous live paper trading from pilotStart onward). */
 export function tradingLive(date = nyDate()): boolean {
-  return env.forceTrading() || (date >= env.pilotStart() && date <= env.pilotEnd());
+  return env.forceTrading() || date >= env.pilotStart();
 }
-export function isLastPilotDay(date = nyDate()): boolean {
-  return date === env.pilotEnd();
+/** Pilot period removed: never force-liquidate all positions on an end date. */
+export function isLastPilotDay(_date = nyDate()): boolean {
+  return false;
 }
