@@ -207,7 +207,7 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   // Return on invested capital (excludes idle cash sitting in the $100k account).
   let openCost = 0;
   let unrealizedPnl: number | null = null;
-  if (alpacaPos && alpacaPos.length > 0) {
+  if (alpacaPos !== null) {
     let u = 0;
     for (const p of alpacaPos) {
       openCost += Math.abs((num(p.avg_entry_price) ?? 0) * (num(p.qty) ?? 0));
@@ -227,7 +227,8 @@ export async function getOverview(trades?: Trade[] | null): Promise<Overview> {
   const activeInvested = openCost > 0 ? openCost : null;
   const investedCapital = openCost + closedCost > 0 ? openCost + closedCost : null;
   const pnl = equity !== null ? equity - STARTING_CAPITAL : null;
-  const netInvestedPnl = unrealizedPnl !== null ? unrealizedPnl + (stats?.realizedPnl ?? 0) : pnl;
+  // Prefer broker equity P&L (realized + unrealized) so transient DB/broker sync lag can never produce a bogus negative %
+  const netInvestedPnl = pnl ?? (unrealizedPnl !== null ? unrealizedPnl + (stats?.realizedPnl ?? 0) : null);
   const returnOnInvestedPct = investedCapital && netInvestedPnl !== null ? (netInvestedPnl / investedCapital) * 100 : null;
   const activeReturnPct = activeInvested && unrealizedPnl !== null ? (unrealizedPnl / activeInvested) * 100 : null;
 
