@@ -1,5 +1,5 @@
 "use client";
-import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 export type DailyRealizedPoint = { date: string; pnl: number; trades: number; wins: number };
 
@@ -41,12 +41,12 @@ export default function DailyRealizedChart({
 
   const netTotal = rows.reduce((s, r) => s + r.pnl, 0);
   const maxAbs = Math.max(...rows.map(r => Math.abs(r.pnl)), 10);
-  const pad = Math.ceil(maxAbs * 1.2);
+  const pad = Math.ceil(maxAbs * 1.32);
 
   return (
     <div className="chart" style={{ height }}>
       <ResponsiveContainer width="100%" height="86%">
-        <BarChart data={rows} margin={{ top: 10, right: 12, bottom: 0, left: 0 }}>
+        <BarChart data={rows} margin={{ top: 22, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="#242424" vertical={false} />
           <XAxis
             dataKey="label"
@@ -63,27 +63,51 @@ export default function DailyRealizedChart({
           />
           <ReferenceLine y={0} stroke="#6B6B6B" strokeDasharray="3 3" />
           <Tooltip
-            cursor={{ fill: "rgba(255,255,255,0.04)" }}
-            contentStyle={{
-              background: "#080808",
-              border: "1px solid #404040",
-              borderRadius: 0,
-              fontSize: 12,
-              color: "#FFFFFF",
-              fontFamily: '"JetBrains Mono", monospace',
-            }}
-            labelStyle={{ color: "#A3A3A3", marginBottom: 4 }}
-            formatter={(v, _name, item) => {
-              const p = item?.payload as { trades?: number; wins?: number } | undefined;
-              const n = Number(v);
-              const detail = p?.trades ? ` · ${p.trades} trade${p.trades === 1 ? "" : "s"} (${p.wins ?? 0} won)` : "";
-              return [`${signedUsd(n, true)}${detail}`, "Net realised"];
+            cursor={{ fill: "rgba(255,255,255,0.05)", stroke: "none" }}
+            content={({ active, payload }) => {
+              if (!active || !payload?.length) return null;
+              const p = payload[0]?.payload as { label?: string; pnl?: number; trades?: number; wins?: number } | undefined;
+              if (!p || p.pnl === undefined) return null;
+              const color = p.pnl >= 0 ? UP : DOWN;
+              return (
+                <div
+                  style={{
+                    background: "#080808",
+                    border: "1px solid #404040",
+                    padding: "8px 12px",
+                    fontFamily: '"JetBrains Mono", monospace',
+                    fontSize: 12,
+                    color: "#FFFFFF",
+                  }}
+                >
+                  <div style={{ color: "#A3A3A3", fontSize: 11, marginBottom: 4 }}>{p.label}</div>
+                  <div style={{ color, fontWeight: 700, fontSize: 13 }}>
+                    Net realised: {signedUsd(p.pnl, true)}
+                  </div>
+                  {p.trades ? (
+                    <div style={{ color: "#D4D4D4", fontSize: 11, marginTop: 2 }}>
+                      {p.trades} trade{p.trades === 1 ? "" : "s"} · {p.wins ?? 0} won
+                    </div>
+                  ) : null}
+                </div>
+              );
             }}
           />
           <Bar dataKey="pnl" maxBarSize={48} isAnimationActive={false}>
             {rows.map(r => (
               <Cell key={r.date} fill={r.pnl >= 0 ? UP : DOWN} />
             ))}
+            <LabelList
+              dataKey="pnl"
+              position="top"
+              formatter={(v: unknown) => signedUsd(Number(v), true)}
+              style={{
+                fill: "#FFFFFF",
+                fontSize: 11,
+                fontWeight: 600,
+                fontFamily: '"JetBrains Mono", monospace',
+              }}
+            />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
